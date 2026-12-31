@@ -1,0 +1,7 @@
+dist/
+loxone.json
+.setup-*
+/integration-loxone
+
+.DS_Store
+tablet.json

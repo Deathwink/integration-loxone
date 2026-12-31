@@ -1,0 +1,488 @@
+package main
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/gorilla/websocket"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"time"
+)
+
+//go:embed driver.json
+var metadata json.RawMessage
+
+type Message struct {
+	Kind, Msg string
+	ID        int
+	Data      struct {
+		Setup  Setup    `json:"setup_data"`
+		IDs    []string `json:"entity_ids"`
+		ID     string   `json:"entity_id"`
+		Cmd    string   `json:"cmd_id"`
+		Params M
+		Filter map[string]string
+	} `json:"msg_data"`
+}
+
+func save(path string, c Config) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".setup-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	err = json.NewEncoder(f).Encode(c)
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(f.Name(), path)
+}
+func serve(w http.ResponseWriter, r *http.Request) {
+	serveWithTimeout(w, r, 45*time.Second)
+}
+
+func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.Duration) {
+	if r.Header.Get("Origin") != "" {
+		http.Error(w, "Forbidden", 403)
+		return
+	}
+	ws, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer ws.Close()
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	ws.SetReadLimit(1 << 20)
+	in := make(chan Message, 16)
+	go func() {
+		defer cancel()
+		for {
+			var m Message
+			if ws.ReadJSON(&m) != nil {
+				return
+			}
+			select {
+			case in <- m:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	write := func(v M) {
+		ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		if ws.WriteJSON(v) != nil {
+			cancel()
+		}
+	}
+	resp := func(id int, msg string, code int, data any) {
+		v := M{"kind": "resp", "req_id": id, "msg": msg, "code": code}
+		if data != nil {
+			v["msg_data"] = data
+		}
+		write(v)
+	}
+	event := func(msg string, data M) {
+		cat := "DEVICE"
+		if msg == "entity_change" {
+			cat = "ENTITY"
+		}
+		write(M{"kind": "event", "cat": cat, "msg": msg, "msg_data": data})
+	}
+	resp(0, "authentication", 200, nil)
+	path := filepath.Join(os.Getenv("UC_CONFIG_HOME"), "tablet.json")
+	var config Config
+	if b, err := os.ReadFile(path); err == nil {
+		var saved Config
+		if json.Unmarshal(b, &saved) == nil && saved.DeviceID != "" && saved.valid() {
+			config = saved
+		}
+	}
+	var catalog Catalog
+	var link *session
+	var dirty, disconnected <-chan struct{}
+	subs := map[string]bool{}
+	cache := map[string]M{}
+	active := true
+	state := "DISCONNECTED"
+	device := func(s string) { state = s; event("device_state", M{"state": s}) }
+	closeLink := func() {
+		if link != nil {
+			link.ws.Close()
+		}
+		link = nil
+		dirty = nil
+		disconnected = nil
+		cache = map[string]M{}
+	}
+	defer closeLink()
+	syncStates := func() {
+		if link == nil {
+			return
+		}
+		for id := range subs {
+			e, ok := catalog.resolve(id)
+			if !ok {
+				continue
+			}
+			v := M{"entity_id": id, "entity_type": e.Kind, "attributes": link.attributes(e)}
+			if !reflect.DeepEqual(cache[id], v) {
+				cache[id] = v
+				event("entity_change", v)
+			}
+		}
+	}
+	var lastPower time.Time
+	var interaction time.Time
+	var retry time.Time
+	reportPower := func() {
+		if config.CoreKey == "" || link == nil {
+			return
+		}
+		lastPower = time.Now()
+		if cmd, err := battery(ctx, config.CoreKey); err == nil {
+			link.report(ctx, cmd)
+		} else {
+			log.Print("Remote: battery status unavailable. Check the Core API key.")
+		}
+	}
+	load := func(work context.Context) error {
+		if !active || config.DeviceID == "" {
+			return offline
+		}
+		closeLink()
+		retry = time.Now().Add(time.Minute)
+		interaction = time.Time{}
+		device("CONNECTING")
+		current, err := config.login(work, 4)
+		if err != nil {
+			if errors.Is(err, authError) {
+				retry = time.Now().Add(24 * time.Hour)
+			}
+			device("ERROR")
+			return fmt.Errorf("Tablet login: %w", err)
+		}
+		ok := false
+		defer func() {
+			if !ok {
+				current.ws.Close()
+				device("ERROR")
+			}
+		}()
+		data, err := current.request(work, "data/LoxAPP3.json")
+		if err != nil {
+			return fmt.Errorf("Reading the Miniserver structure: %w", err)
+		}
+		items, err := discover(data)
+		if err != nil {
+			return errors.New("Could not read the Miniserver structure.")
+		}
+		current.watchTexts(items)
+		if _, err = current.call(work, "jdev/sps/enablebinstatusupdate"); err != nil {
+			return fmt.Errorf("State updates: %w", err)
+		}
+		link = current
+		dirty = link.dirty
+		disconnected = link.done
+		catalog = items
+		ok = true
+		device("CONNECTED")
+		syncStates()
+		lastPower = time.Time{}
+		return nil
+	}
+	type setupResult struct {
+		config Config
+		err    error
+	}
+	var setup chan setupResult
+	var stopSetup context.CancelFunc
+	var setupCtx context.Context
+	var deadline <-chan struct{}
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	var heartbeat time.Time
+	if config.DeviceID != "" {
+		load(ctx)
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-dirty:
+			syncStates()
+		case <-disconnected:
+			closeLink()
+			device("ERROR")
+			retry = time.Now().Add(10 * time.Second)
+		case <-deadline:
+			stopSetup()
+			setup = nil
+			deadline = nil
+			setupFailure(event, context.DeadlineExceeded)
+		case now := <-ticker.C:
+			if setup != nil {
+				event("driver_setup_change", M{"event_type": "SETUP", "state": "SETUP"})
+				continue
+			}
+			if active && state == "ERROR" && setup == nil && now.After(retry) {
+				retry = now.Add(time.Minute)
+				load(ctx)
+			}
+			if link == nil {
+				continue
+			}
+			if !interaction.IsZero() && now.Sub(interaction) > 10*time.Second {
+				link.report(ctx, "userinteraction/0")
+				interaction = time.Time{}
+			}
+			if now.Sub(heartbeat) >= 30*time.Second {
+				heartbeat = now
+				link.ws.SetWriteDeadline(now.Add(3 * time.Second))
+				if link.ws.WriteMessage(websocket.TextMessage, []byte("keepalive")) != nil {
+					link.ws.Close()
+				}
+			}
+			if lastPower.IsZero() {
+				link.report(ctx, "versionInfos/"+version+"/Linux")
+				lastPower = now
+				reportPower()
+			}
+			if config.CoreKey != "" && now.Sub(lastPower) >= time.Minute {
+				reportPower()
+			}
+		case s := <-setup:
+			deadline = nil
+			setup = nil
+			if s.err == nil {
+				if save(path, s.config) != nil {
+					s.err = errors.New("Could not save credentials locally. Generate a new pairing file.")
+				} else {
+					closeLink()
+					catalog = nil
+					config = s.config
+					active = true
+					s.err = load(setupCtx)
+				}
+			}
+			if setupCtx.Err() == context.DeadlineExceeded && s.err != nil {
+				s.err = context.DeadlineExceeded
+			}
+			stopSetup()
+			if s.err != nil {
+				setupFailure(event, s.err)
+				continue
+			}
+			log.Print("Loxone setup OK")
+			event("driver_setup_change", M{"event_type": "STOP", "state": "OK"})
+		case m := <-in:
+			d := m.Data
+			result := func(code int) { resp(m.ID, "result", code, nil) }
+			if m.Kind == "event" {
+				switch m.Msg {
+				case "abort_driver_setup":
+					deadline = nil
+					if setup != nil {
+						stopSetup()
+						setup = nil
+					}
+				case "disconnect", "enter_standby":
+					active = false
+					if link != nil && !interaction.IsZero() {
+						link.report(ctx, "userinteraction/0")
+					}
+					interaction = time.Time{}
+					closeLink()
+					device("DISCONNECTED")
+				case "connect", "exit_standby":
+					active = true
+					if setup != nil {
+						continue
+					}
+					if link == nil {
+						load(ctx)
+					} else {
+						device(state)
+					}
+				}
+				continue
+			}
+			if m.Kind != "req" {
+				continue
+			}
+			switch m.Msg {
+			case "get_driver_metadata":
+				resp(m.ID, "driver_metadata", 200, metadata)
+			case "get_driver_version":
+				resp(m.ID, "driver_version", 200, M{"name": "Loxone", "version": M{"api": "0.21.2", "driver": version}})
+			case "get_device_state":
+				device(state)
+			case "setup_driver":
+				if setup != nil {
+					result(409)
+					continue
+				}
+				result(200)
+				event("driver_setup_change", M{"event_type": "SETUP", "state": "SETUP"})
+				log.Print("Loxone setup started")
+				work, stop := context.WithTimeout(ctx, setupTimeout)
+				setupCtx = work
+				deadline = work.Done()
+				stopSetup = stop
+				setup = make(chan setupResult, 1)
+				if d.Setup.Pairing == "" && config.DeviceID != "" {
+					candidate := config
+					candidate.CoreKey = d.Setup.CoreKey
+					setup <- setupResult{candidate, nil}
+					continue
+				}
+				go func(out chan setupResult, input Setup) {
+					candidate, err := input.parse()
+					if err == nil {
+						candidate, err = candidate.pair(work)
+						if err != nil {
+							err = fmt.Errorf("Pairing: %w", err)
+						}
+					}
+					out <- setupResult{candidate, err}
+				}(setup, d.Setup)
+			case "get_available_entities":
+				if catalog == nil {
+					result(503)
+					continue
+				}
+				list := []Entity{}
+				for _, e := range catalog {
+					if t := d.Filter["entity_type"]; t == "" || t == e.Kind {
+						if link != nil {
+							e.Attributes = link.attributes(e)
+						} else {
+							e.Attributes = M{"state": "UNAVAILABLE"}
+						}
+						list = append(list, e)
+					}
+				}
+				sort.Slice(list, func(i, j int) bool {
+					if list[i].Area != list[j].Area {
+						if list[i].Area == "" {
+							return false
+						}
+						if list[j].Area == "" {
+							return true
+						}
+						return list[i].Area < list[j].Area
+					}
+					a, b := list[i], list[j]
+					if a.Kind != b.Kind {
+						return a.Kind < b.Kind
+					}
+					if a.Class != b.Class {
+						return a.Class < b.Class
+					}
+					if a.Name["en"] != b.Name["en"] {
+						return a.Name["en"] < b.Name["en"]
+					}
+					return a.ID < b.ID
+				})
+				data := M{"available_entities": list}
+				if d.Filter != nil {
+					data["filter"] = d.Filter
+				}
+				resp(m.ID, "available_entities", 200, data)
+			case "subscribe_events", "unsubscribe_events":
+				ids := d.IDs
+				if len(ids) == 0 {
+					for id := range catalog {
+						ids = append(ids, id)
+					}
+				}
+				for _, id := range ids {
+					if m.Msg == "subscribe_events" {
+						subs[id] = true
+					} else {
+						delete(subs, id)
+						delete(cache, id)
+					}
+				}
+				result(200)
+				syncStates()
+			case "get_entity_states":
+				if catalog == nil {
+					result(503)
+					continue
+				}
+				states := []M{}
+				for _, v := range cache {
+					states = append(states, v)
+				}
+				resp(m.ID, "entity_states", 200, states)
+				syncStates()
+			case "entity_command":
+				e, ok := catalog.resolve(d.ID)
+				if !ok {
+					result(404)
+					continue
+				}
+				if !active || link == nil {
+					result(503)
+					continue
+				}
+				cmd := link.command(e, d.Cmd, d.Params)
+				if cmd == "" {
+					result(400)
+					continue
+				}
+				if _, err := link.call(ctx, "jdev/sps/io/"+e.uuid+"/"+cmd); err != nil {
+					result(503)
+					continue
+				}
+				result(200)
+				if interaction.IsZero() {
+					link.report(ctx, "userinteraction/1")
+				}
+				interaction = time.Now()
+			default:
+				result(501)
+			}
+		}
+	}
+}
+func setupFailure(event func(string, M), err error) {
+	reason := "OTHER"
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		reason = "TIMEOUT"
+		err = errors.New("Setup timed out. Check the connection to the Miniserver.")
+	case errors.Is(err, authError):
+		reason = "AUTHORIZATION_ERROR"
+	case errors.Is(err, offline):
+		reason = "CONNECTION_REFUSED"
+	}
+	log.Printf("Loxone setup %s: %s", reason, err)
+	event("driver_setup_change", M{"event_type": "STOP", "state": "ERROR", "error": reason, "error_message": M{"en": err.Error()}})
+}
+
+func main() {
+	host := os.Getenv("UC_INTEGRATION_INTERFACE")
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	port := os.Getenv("UC_INTEGRATION_HTTP_PORT")
+	if port == "" {
+		port = "10091"
+	}
+	server := http.Server{Addr: net.JoinHostPort(host, port), Handler: http.HandlerFunc(serve), ReadHeaderTimeout: 5 * time.Second}
+	log.Fatal(server.ListenAndServe())
+}
