@@ -117,7 +117,7 @@ func exerciseRemote(t *testing.T, modern bool) {
 					reply = `{"LL":{"Code":200,"value":{"uuid":"tab","username":"tablet","token":"managed-token"}}}`
 				}
 			case cmd == "data/LoxAPP3.json":
-				packet(1, []byte(`{"rooms":{"r":{"name":"Sala"}},"controls":{"a":{"name":"Tenda","type":"Jalousie","room":"r","states":{"position":"00000001-0000-0000-0000000000000000"}},"b":{"name":"Hidden","type":"Switch","isSecured":true},"c":{"name":"Luce","type":"LightControllerV2","subControls":{"c/AI1":{"type":"Dimmer","name":"Led"}}}}}`))
+				packet(1, []byte(`{"rooms":{"r":{"name":"Sala"}},"controls":{"player":{"name":"Music","type":"AudioZoneV2","states":{"volume":"vol","playState":"play"}},"room":{"name":"Climate","type":"IRoomControllerV2","states":{"tempActual":"t","tempTarget":"target","operatingMode":"mode"}},"efm":{"name":"Energy","type":"EFM","states":{"Ppwr":"00000001-0000-0000-0000000000000000"}},"a":{"name":"Tenda","type":"Jalousie","room":"r","states":{"position":"00000001-0000-0000-0000000000000000"}},"b":{"name":"Hidden","type":"Switch","isSecured":true},"c":{"name":"Luce","type":"LightControllerV2","subControls":{"c/AI1":{"type":"Dimmer","name":"Led"}}}}}`))
 				continue
 			case cmd == "jdev/sps/enablebinstatusupdate":
 				payload := make([]byte, 24)
@@ -170,6 +170,10 @@ func exerciseRemote(t *testing.T, modern bool) {
 		}
 	}
 	read("authentication")
+	read("get_supported_entity_types")
+	if err := ws.WriteJSON(M{"kind": "resp", "req_id": 1, "msg": "supported_entity_types", "code": 200, "msg_data": []string{"light", "cover", "select", "sensor", "webview", "media_player", "climate"}}); err != nil {
+		t.Fatal(err)
+	}
 	setup := func(pw string) M {
 		request("setup_driver", M{"setup_data": M{"pairing": pw}})
 		read("result")
@@ -210,6 +214,22 @@ func exerciseRemote(t *testing.T, modern bool) {
 	list := read("available_entities")["msg_data"].(M)["available_entities"].([]any)
 	for _, item := range list {
 		entry := item.(M)
+		if entry["entity_type"] == "webview" {
+			url := entry["options"].(M)["url"].(string)
+			if url != server.URL+"/energy/lox_efm_flow" {
+				t.Fatal(url)
+			}
+			res, err := http.Get(url + "/values")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var values map[string]float64
+			err = json.NewDecoder(res.Body).Decode(&values)
+			res.Body.Close()
+			if err != nil || values["pv"] != 0.3 {
+				t.Fatal(err, values)
+			}
+		}
 		if entry["entity_type"] == "button" && entry["attributes"].(M)["state"] != "AVAILABLE" {
 			t.Fatal("missing initial button state")
 		}
@@ -217,7 +237,7 @@ func exerciseRemote(t *testing.T, modern bool) {
 			t.Fatal("missing initial position")
 		}
 	}
-	if len(list) != 3 || list[0].(M)["area"] != "Sala" {
+	if len(list) != 7 || list[0].(M)["area"] != "Sala" {
 		t.Fatal(list)
 	}
 	request("subscribe_events", M{"entity_ids": []string{"lox_a"}})
@@ -233,6 +253,14 @@ func exerciseRemote(t *testing.T, modern bool) {
 	if read("result")["code"] != 200.0 || <-called != "/jdev/sps/io/c/AI1/on" {
 		t.Fatal("circuit")
 	}
+	request("entity_command", M{"entity_id": "lox_player", "cmd_id": "volume", "params": M{"volume": 21}})
+	if read("result")["code"] != 200.0 || <-called != "/jdev/sps/io/player/volume/21/force" {
+		t.Fatal("audio command")
+	}
+	request("entity_command", M{"entity_id": "lox_room_climate", "cmd_id": "hvac_mode", "params": M{"hvac_mode": "HEAT", "temperature": 21.5}})
+	if read("result")["code"] != 200.0 || <-called != "/jdev/sps/io/room/setOperatingMode/1" || <-called != "/jdev/sps/io/room/setComfortModeTemp/21.5" {
+		t.Fatal("climate commands")
+	}
 	ws.Close()
 	again, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http")+"/ws", nil)
 	if err != nil {
@@ -242,9 +270,17 @@ func exerciseRemote(t *testing.T, modern bool) {
 	ws = again
 	ws.SetReadDeadline(time.Now().Add(4 * time.Second))
 	read("authentication")
+	read("get_supported_entity_types")
+	if err := ws.WriteJSON(M{"kind": "resp", "req_id": 1, "msg": "supported_entity_types", "code": 200, "msg_data": []string{"light", "cover", "select", "sensor", "media_player", "climate"}}); err != nil {
+		t.Fatal(err)
+	}
 	read("device_state")
 	if read("device_state")["msg_data"].(M)["state"] != "CONNECTED" {
 		t.Fatal("restore")
+	}
+	request("get_available_entities", M{"filter": M{"entity_type": "webview"}})
+	if len(read("available_entities")["msg_data"].(M)["available_entities"].([]any)) != 0 {
+		t.Fatal("webview on older firmware")
 	}
 	if interactions.Load() != 1 {
 		t.Fatal("interaction missing")
@@ -327,6 +363,9 @@ func TestSetupTimeoutAndRetry(t *testing.T) {
 	var auth M
 	if err := ws.ReadJSON(&auth); err != nil {
 		t.Fatal(err)
+	}
+	if err := ws.ReadJSON(&auth); err != nil || auth["msg"] != "get_supported_entity_types" {
+		t.Fatal(err, auth)
 	}
 	for i, input := range []string{fmt.Sprintf(`{"localUrl":"%s","serialNr":"123","uuid":"tab","username":"remote","password":"one-time-secret"}`, stalled.URL), "bad"} {
 		if err := ws.WriteJSON(M{"kind": "req", "msg": "setup_driver", "id": i + 1, "msg_data": M{"setup_data": M{"pairing": input}}}); err != nil {

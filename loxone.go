@@ -21,6 +21,10 @@ type Control struct {
 	SubControls                                    map[string]json.RawMessage
 }
 type Entity struct {
+	refs                                            map[string]string
+	modern, pulseVolume                             bool
+	flow                                            *monitor
+	metric                                          string
 	ID                                              string            `json:"entity_id"`
 	Kind                                            string            `json:"entity_type"`
 	Name                                            map[string]string `json:"name"`
@@ -73,6 +77,8 @@ func discover(b []byte) (Catalog, error) {
 		}
 	}
 	out := Catalog{}
+	meters := collectMeters(data.Controls)
+	hasMonitor := false
 	received, published := map[string]bool{}, map[string]bool{}
 	skipped := map[string]int{}
 	put := func(e Entity, room string) {
@@ -171,14 +177,27 @@ func discover(b []byte) (Catalog, error) {
 		case "InfoOnlyAnalog", "InfoOnlyDigital", "PresenceDetector", "MotionSensor":
 			e.classifySensor(v, category)
 			e.pos = v.state("value", "active", "position")
-		case "IRoomController", "IRoomControllerV2":
+		case "AudioZoneV2", "AudioZone", "MediaClient", "AudioPlayerGroup":
+			if !e.audio(v) {
+				skipped["no_audio_output"]++
+				return
+			}
+		case "EFM", "EnergyManager2", "EnergyFlowMonitor":
+			hasMonitor = true
+			publishMonitor(e, newMonitor(v, meters), room, put)
+			return
+		case "IRoomController", "IRoomControllerV2", "IRoomControllerV2021":
 			e.pos = v.state("tempActual")
 			if e.pos == "" {
 				skipped["no_temperature"]++
 				return
 			}
 			e.classifySensor(v, category)
-			e.Name = map[string]string{"en": v.Name + " · Temperature"}
+			if v.state("operatingMode", "tempTarget", "comfortTemperature") != "" {
+				e.climate(v)
+			} else {
+				e.Name = map[string]string{"en": v.Name + " · Temperature"}
+			}
 		case "Pushbutton", "PushButton":
 			e.Kind = "button"
 			e.action = "pulse"
@@ -195,6 +214,9 @@ func discover(b []byte) (Catalog, error) {
 	}
 	for k, raw := range data.Controls {
 		add(k, raw, "", "", false)
+	}
+	if !hasMonitor && len(meters) > 0 {
+		publishMonitor(Entity{ID: "lox_energy", Name: map[string]string{"en": "Energy flow"}}, inferredMonitor(meters), "", put)
 	}
 	log.Printf("Loxone catalog: rooms=%d control_rooms=%d exported_rooms=%d controls=%d entities=%d skipped=%v", len(data.Rooms), len(received), len(published), len(data.Controls), len(out), skipped)
 	return out, nil
@@ -238,6 +260,20 @@ func (s *session) attributes(e Entity) M {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	bad := M{"state": "UNAVAILABLE"}
+	switch e.Kind {
+	case "media_player":
+		return s.mediaAttributes(e)
+	case "climate":
+		return s.climateAttributes(e)
+	case "webview":
+		return M{"state": "ON"}
+	}
+	if e.flow != nil {
+		if value, ok := e.flow.values(s)[e.metric]; ok {
+			return e.measurementAttributes(value)
+		}
+		return bad
+	}
 	if e.Kind == "select" {
 		return e.sceneList(s.texts).attributes()
 	}

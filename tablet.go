@@ -184,13 +184,14 @@ func publicKey(ctx context.Context, host string) (*rsa.PublicKey, error) {
 }
 
 type session struct {
-	ws      *websocket.Conn
-	replies chan []byte
-	done    chan struct{}
-	dirty   chan struct{}
-	mu      sync.RWMutex
-	states  map[string]float64
-	texts   map[string]string
+	restoreVolume map[string]float64
+	ws            *websocket.Conn
+	replies       chan []byte
+	done          chan struct{}
+	dirty         chan struct{}
+	mu            sync.RWMutex
+	states        map[string]float64
+	texts         map[string]string
 }
 
 // Incoming status frames can interleave with a command response. One caller
@@ -482,6 +483,11 @@ func (s *session) watchTexts(items Catalog) {
 	defer s.mu.Unlock()
 	s.texts = map[string]string{}
 	for _, e := range items {
+		if e.Kind == "media_player" {
+			for _, id := range e.refs {
+				s.texts[id] = ""
+			}
+		}
 		if e.Kind == "select" || e.color != "" {
 			for _, id := range []string{e.pos, e.moods} {
 				if id != "" {
@@ -493,7 +499,7 @@ func (s *session) watchTexts(items Catalog) {
 }
 
 // Type 3 records contain state UUID, icon UUID, byte length and padded UTF-8.
-// Called under mu. Only retain the states referenced by lights and scenes.
+// Called under mu. Only retain the states referenced by lights, scenes and audio zones.
 func (s *session) readTexts(data []byte) {
 	for len(data) >= 36 {
 		n := int(binary.LittleEndian.Uint32(data[32:36]))

@@ -13,7 +13,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -22,6 +24,9 @@ var metadata json.RawMessage
 
 type Message struct {
 	Kind, Msg string
+	ReqID     int `json:"req_id"`
+	Code      int
+	Supported []string `json:"-"`
 	ID        int
 	Data      struct {
 		Setup  Setup    `json:"setup_data"`
@@ -50,6 +55,10 @@ func save(path string, c Config) error {
 	return os.Rename(f.Name(), path)
 }
 func serve(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/energy/") {
+		localDashboard.ServeHTTP(w, r)
+		return
+	}
 	serveWithTimeout(w, r, 45*time.Second)
 }
 
@@ -70,9 +79,20 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 	go func() {
 		defer cancel()
 		for {
-			var m Message
-			if ws.ReadJSON(&m) != nil {
+			var wire struct {
+				Message
+				Data json.RawMessage `json:"msg_data"`
+			}
+			if ws.ReadJSON(&wire) != nil {
 				return
+			}
+			m := wire.Message
+			if m.Kind == "resp" {
+				if m.Msg == "supported_entity_types" && m.ReqID == 1 && m.Code == 200 {
+					json.Unmarshal(wire.Data, &m.Supported)
+				}
+			} else if len(wire.Data) > 0 && json.Unmarshal(wire.Data, &m.Data) != nil {
+				continue
 			}
 			select {
 			case in <- m:
@@ -102,6 +122,12 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 		write(M{"kind": "event", "cat": cat, "msg": msg, "msg_data": data})
 	}
 	resp(0, "authentication", 200, nil)
+	write(M{"kind": "req", "id": 1, "msg": "get_supported_entity_types"})
+	var supported []string
+	dashboardURL := ""
+	if addr, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr); ok && (addr.IP.IsUnspecified() || addr.IP.String() == "127.0.0.1") {
+		dashboardURL = fmt.Sprintf("http://127.0.0.1:%d/energy/", addr.Port)
+	}
 	path := filepath.Join(os.Getenv("UC_CONFIG_HOME"), "tablet.json")
 	var config Config
 	if b, err := os.ReadFile(path); err == nil {
@@ -120,6 +146,7 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 	device := func(s string) { state = s; event("device_state", M{"state": s}) }
 	closeLink := func() {
 		if link != nil {
+			localDashboard.detach(link)
 			link.ws.Close()
 		}
 		link = nil
@@ -134,7 +161,7 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 		}
 		for id := range subs {
 			e, ok := catalog.resolve(id)
-			if !ok {
+			if !ok || e.Kind == "webview" && !slices.Contains(supported, "webview") {
 				continue
 			}
 			v := M{"entity_id": id, "entity_type": e.Kind, "attributes": link.attributes(e)}
@@ -197,6 +224,9 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 		dirty = link.dirty
 		disconnected = link.done
 		catalog = items
+		if slices.Contains(supported, "webview") {
+			localDashboard.attach(link, catalog)
+		}
 		ok = true
 		device("CONNECTED")
 		syncStates()
@@ -288,6 +318,15 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 			log.Print("Loxone setup OK")
 			event("driver_setup_change", M{"event_type": "STOP", "state": "OK"})
 		case m := <-in:
+			if m.Kind == "resp" {
+				if m.Supported != nil {
+					supported = m.Supported
+					if link != nil && slices.Contains(supported, "webview") {
+						localDashboard.attach(link, catalog)
+					}
+				}
+				continue
+			}
 			d := m.Data
 			result := func(code int) { resp(m.ID, "result", code, nil) }
 			if m.Kind == "event" {
@@ -365,6 +404,15 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 				}
 				list := []Entity{}
 				for _, e := range catalog {
+					if len(supported) > 0 && !slices.Contains(supported, e.Kind) {
+						continue
+					}
+					if e.Kind == "webview" {
+						if !slices.Contains(supported, "webview") || dashboardURL == "" {
+							continue
+						}
+						e.Options = M{"url": dashboardURL + e.ID}
+					}
 					if t := d.Filter["entity_type"]; t == "" || t == e.Kind {
 						if link != nil {
 							e.Attributes = link.attributes(e)
@@ -439,12 +487,25 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 					result(503)
 					continue
 				}
-				cmd := link.command(e, d.Cmd, d.Params)
-				if cmd == "" {
+				var cmds []string
+				if e.Kind == "climate" {
+					link.mu.RLock()
+					cmds = link.climateCommands(e, d.Cmd, d.Params)
+					link.mu.RUnlock()
+				} else if cmd := link.command(e, d.Cmd, d.Params); cmd != "" {
+					cmds = []string{cmd}
+				}
+				if len(cmds) == 0 {
 					result(400)
 					continue
 				}
-				if _, err := link.call(ctx, "jdev/sps/io/"+e.uuid+"/"+cmd); err != nil {
+				var callErr error
+				for _, cmd := range cmds {
+					if _, callErr = link.call(ctx, "jdev/sps/io/"+e.uuid+"/"+cmd); callErr != nil {
+						break
+					}
+				}
+				if callErr != nil {
 					result(503)
 					continue
 				}

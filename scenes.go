@@ -12,6 +12,9 @@ func (c Catalog) resolve(id string) (Entity, bool) {
 	if e, ok := c[id]; ok {
 		return e, true
 	}
+	if e, ok := c[id+"_climate"]; ok && e.Kind == "climate" {
+		return Entity{Kind: "sensor", ID: id, pos: e.pos, Class: "temperature", unit: e.unit}, true
+	}
 	i := strings.LastIndexByte(id, '_')
 	if i < 0 {
 		return Entity{}, false
@@ -131,6 +134,11 @@ func (s scenes) command(cmd string, p M) string {
 	return s.commands[s.labels[i]]
 }
 func (s *session) command(e Entity, cmd string, p M) string {
+	if e.Kind == "media_player" {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.mediaCommand(e, cmd, p)
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if e.Kind == "select" {
