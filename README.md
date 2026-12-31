@@ -1,6 +1,4 @@
-# Loxone for Remote Two · 0.2.8
-
-Developed by **Enrico Mazzoli**. Fixes and minor changes increment the patch number only (0.2.0 → 0.2.1 → 0.2.2).
+# Loxone for Remote 2/3
 
 This experimental driver runs directly on Remote Two in **Managed Tablet** mode. It requires no Home Assistant instance or intermediary service. Loxone documents support for [Android tablets and iPads](https://www.loxone.com/enen/kb/managed-tablet/). The driver identifies itself as Remote Two running Linux. Compatibility depends on your Miniserver and remote firmware.
 
