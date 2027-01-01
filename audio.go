@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -84,6 +85,7 @@ func (e *Entity) configureAudio(v Control, servers map[string]audioServer) {
 		if ip := net.ParseIP(name); ip != nil && !ip.IsPrivate() && !ip.IsLoopback() {
 			continue
 		}
+		e.Features = append(e.Features, "search_media")
 		e.zone = audioZone{u.Scheme + "://" + net.JoinHostPort(name, port), id}
 		if !slices.Contains(e.Features, "media_album") {
 			e.Features = append(e.Features, "media_album")
@@ -210,6 +212,24 @@ func (s *session) browse(ctx context.Context, e Entity, id string, p paging) (M,
 	s.mu.RUnlock()
 	if id == "root" && e.zone.base != "" {
 		items = []M{mediaItem("Favorites", "favorites", true), mediaItem("Queue", "queue", true), mediaItem("Music library", "folder:0", true)}
+		accounts, _ := e.zone.accounts(ctx)
+		for _, f := range accounts {
+			key := fmt.Sprintf("service:%x", sha256.Sum256([]byte(e.ID+"\x00"+f.service+"\x00"+f.user)))
+			s.mu.Lock()
+			if s.folders == nil {
+				s.folders = map[string]serviceFolder{}
+			}
+			s.folders[e.ID+"/"+key] = f
+			s.mu.Unlock()
+			row := mediaItem(f.title, key, true)
+			row["can_search"] = f.service == "spotify"
+			items = append(items, row)
+		}
+		radio := mediaItem("Radio", "radio", true)
+		radio["can_search"] = true
+		items = append(items, radio, mediaItem("Loxone Radio", "loxoneradio", true))
+	} else if e.zone.base != "" && (id == "spotify" || id == "radio" || id == "loxoneradio" || id == "soundsuit" || strings.HasPrefix(id, "service:")) {
+		return s.browseService(ctx, e, id, p)
 	} else {
 		var path, prefix, key string
 		switch {
@@ -300,6 +320,7 @@ func (s *session) browse(ctx context.Context, e Entity, id string, p paging) (M,
 	}
 	root := mediaItem(title, id, true)
 	root["items"] = items
+	root["can_search"] = id == "root" && e.zone.base != ""
 	return M{"media": root, "pagination": M{"page": p.Page, "limit": p.Limit, "count": count}}, 200
 }
 func (s *session) playMedia(ctx context.Context, e Entity, p M) int {
@@ -307,6 +328,9 @@ func (s *session) playMedia(ctx context.Context, e Entity, p M) int {
 	kind, code, ok := strings.Cut(id, ":")
 	if !ok || !audioID.MatchString(code) || p["media_type"] != nil && p["media_type"] != "music" {
 		return 400
+	}
+	if kind == "result" || kind == "service" {
+		return s.playResult(ctx, e, id)
 	}
 	if kind == "slot" {
 		s.mu.RLock()

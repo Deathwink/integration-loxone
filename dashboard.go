@@ -39,13 +39,20 @@ func (d *dashboard) detach(link *session) {
 func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	host, _, _ := net.SplitHostPort(r.Host)
 	peer, _, _ := net.SplitHostPort(r.RemoteAddr)
-	if r.Method != "GET" || !net.ParseIP(peer).IsLoopback() || host != "127.0.0.1" || r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "http://"+r.Host {
+	origin := r.Header.Get("Origin")
+	sameOrigin := origin == "http://"+r.Host
+	panelPost := r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/panel/") && sameOrigin && r.Header.Get("X-Loxone") == "1"
+	if !net.ParseIP(peer).IsLoopback() || host != "127.0.0.1" || origin != "" && !sameOrigin || r.Method != "GET" && !panelPost {
 		http.Error(w, "Forbidden", 403)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src blob:; frame-ancestors 'none'")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if strings.HasPrefix(r.URL.Path, "/panel/") {
+		d.panel(w, r)
+		return
+	}
 	path := strings.TrimPrefix(r.URL.Path, "/energy/")
 	id := strings.TrimSuffix(strings.TrimSuffix(path, "/values"), "/history")
 	if !validID.MatchString(id) {
@@ -70,7 +77,11 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	link.mu.RLock()
 	values := e.flow.values(link)
+	var payload any = values
+	if r.URL.Query().Get("tree") == "1" {
+		payload = M{"nodes": e.flow.liveTree(link, values), "values": values}
+	}
 	link.mu.RUnlock()
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(values)
+	json.NewEncoder(w).Encode(payload)
 }

@@ -184,17 +184,22 @@ func publicKey(ctx context.Context, host string) (*rsa.PublicKey, error) {
 }
 
 type session struct {
-	history       chan historyRequest
-	tracks        map[string]audioInfo
-	poll          map[string]time.Time
-	restoreVolume map[string]float64
-	ws            *websocket.Conn
-	replies       chan []byte
-	done          chan struct{}
-	dirty         chan struct{}
-	mu            sync.RWMutex
-	states        map[string]float64
-	texts         map[string]string
+	folders              map[string]serviceFolder
+	cameraBlock          cipher.Block
+	cameraIV, cameraSalt []byte
+	serverURL            string
+	results              map[string]string
+	history              chan historyRequest
+	tracks               map[string]audioInfo
+	poll                 map[string]time.Time
+	restoreVolume        map[string]float64
+	ws                   *websocket.Conn
+	replies              chan []byte
+	done                 chan struct{}
+	dirty                chan struct{}
+	mu                   sync.RWMutex
+	states               map[string]float64
+	texts                map[string]string
 }
 
 // Incoming status frames can interleave with a command response. One caller
@@ -403,6 +408,7 @@ func (c *Config) login(ctx context.Context, permission int) (*session, error) {
 	if _, err = s.call(ctx, "jdev/sys/enc/"+url.QueryEscape(base64.StdEncoding.EncodeToString(raw))); err != nil {
 		return nil, fmt.Errorf("login %s: %w", method, err)
 	}
+	s.cameraBlock, s.cameraIV, s.cameraSalt, s.serverURL = block, iv, salt, c.LocalURL
 	success = true
 	return s, nil
 }
@@ -495,6 +501,13 @@ func (s *session) watchTexts(items Catalog) {
 	defer s.mu.Unlock()
 	s.texts = map[string]string{}
 	for _, e := range items {
+		if e.panel == "intercom" {
+			for _, key := range []string{"answers", "lastBellTimestamp", "lastBellEvents"} {
+				if id := e.refs[key]; id != "" {
+					s.texts[id] = ""
+				}
+			}
+		}
 		if e.Kind == "media_player" {
 			for _, id := range e.refs {
 				s.texts[id] = ""

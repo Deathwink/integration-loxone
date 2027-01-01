@@ -22,6 +22,7 @@ type Control struct {
 	SubControls                                    map[string]json.RawMessage
 }
 type Entity struct {
+	panel                                           string
 	zone                                            audioZone
 	refs                                            map[string]string
 	modern, pulseVolume                             bool
@@ -188,6 +189,18 @@ func discover(b []byte) (Catalog, error) {
 				return
 			}
 			e.configureAudio(v, servers)
+		case "Intercom", "IntercomV2":
+			if v.state("bell") == "" {
+				return
+			}
+			e.Kind, e.Class, e.unit, e.pos = "sensor", "binary", "sound", v.state("bell")
+			refs := map[string]string{"lastBellEvents": v.state("lastBellEvents"), "lastBellTimestamp": v.state("lastBellTimestamp")}
+			if v.Type == "IntercomV2" {
+				refs["answers"] = v.state("answers")
+				refs["muted"] = v.state("muted")
+			}
+			put(Entity{ID: e.ID + "_intercom", Kind: "webview", panel: "intercom", uuid: id, pos: e.pos, refs: refs, Name: map[string]string{"en": v.Name + " · Intercom"}}, room)
+			put(Entity{ID: e.ID + "_dismiss", Kind: "button", uuid: id, action: "answer", Name: map[string]string{"en": v.Name + " · Dismiss ring"}}, room)
 		case "EFM", "EnergyManager2", "EnergyFlowMonitor":
 			hasMonitor = true
 			publishMonitor(e, newMonitor(v, meters), room, put)

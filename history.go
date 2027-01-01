@@ -131,6 +131,9 @@ func (d *dashboard) history(w http.ResponseWriter, r *http.Request, s *session, 
 	series := map[string][][]point{}
 	unit := map[string]string{"day": "hour", "week": "day", "month": "day", "year": "month"}[period]
 	for _, src := range m.stats {
+		if q.Get("summary") == "1" && src.role != "pv" && src.role != "grid" {
+			continue
+		}
 		if src.counter != (period != "power") {
 			continue
 		}

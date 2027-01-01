@@ -11,10 +11,11 @@ Control your Loxone home from an Unfolded Circle Remote Two or Remote 3. The int
 | Lights and scenes | Switch or dim each circuit from one tile. Adjust color and white temperature on compatible lights. Pick a scene by name. |
 | Blinds and shutters | Open, close, stop or set the position. |
 | Climate | Read the room temperature, adjust the target and select automatic, heating or cooling mode where supported. |
-| Audio | Control playback and volume by zone. Browse favorites, the queue and local music on compatible audio servers. |
+| Audio | Control playback and volume by zone. Browse favorites, the queue, local music, Spotify, Radio, Loxone Radio and Soundsuit on compatible servers. |
+| Intercom | Check the last ring or open a live MJPEG or JPEG preview. Dismiss a ring, mute the bell or send a saved reply on supported blocks. |
 | Sensors | Check temperature, humidity, motion, presence, door and window states, battery levels and electrical measurements. |
 | Switches and buttons | Toggle switches and trigger Loxone pushbuttons from a page or activity. |
-| Energy | Follow solar production, home consumption, grid exchange and battery storage in a live dashboard or as individual sensors. |
+| Energy | Follow live power flows, open nested meter groups and review production and grid imports. Add individual sensors to your pages. |
 
 The driver discovers controls and subcontrols automatically, groups them by room and keeps the names you set in Loxone. It skips locked and secured controls. The tablet user’s permissions determine which rooms and blocks the Miniserver shares.
 
@@ -26,13 +27,20 @@ The driver discovers controls and subcontrols automatically, groups them by room
   <img src="docs/screenshots/grid-storage.png" width="31%" alt="Grid import and export, battery charge, discharge and level">
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/energy-no-storage.png" width="31%" alt="Energy monitor without storage">
+  <img src="docs/screenshots/energy-detail.png" width="31%" alt="House total and individual loads">
+</p>
+
 *Screenshots of the built-in dashboard at 420 × 720 with simulated meter readings.*
 
 Open **Web View** on a remote with [Web View support](https://github.com/unfoldedcircle/core-api/blob/main/doc/entities/entity_webview.md) (firmware 2.14.0 or later). Add the monitor to a profile page for full-screen viewing or use it as an activity widget. Individual energy sensors also work without Web View.
 
-- **Power** refreshes every three seconds while visible. Tap a node to jump to its chart.
+- **Power** refreshes every three seconds while visible. The diagram follows the order, labels and nested groups in Loxone Config. The overview places up to six nodes clockwise around a hub. Larger configurations use a scrollable list. Tap a double ring to see the parent total and the readings underneath it. Tap the back arrow to return one level. In the diagram, a single ring links to the corresponding whole-system chart when available. A system without storage has no battery node. **Energy produced** and **Grid import** show today’s production and gross imports. They refresh every minute using accumulated meter statistics. A dash means no data is available.
 - **Day, Week, Month and Year** show recorded energy. Use the arrows to change periods, tap the date to return to the current period and tap a chart heading to expand it.
-- **History** requires accessible Statistics V2 groups on the linked meters. Without them, the power view can still plot live samples while the page is open.
+- **History** shows whole-system readings by category and requires accessible Statistics V2 groups on the linked meters. Without them, the power view can still plot live samples while the page is open.
+
+Metered parents include their children only once. Groups without a meter use the signed sum of available child readings when all children report. The dashboard hides the calculated **Other** row at every level. The parent total still includes unmetered consumption, so it may exceed the sum of the visible loads. The driver chooses local icons from meter metadata and names. The diagram uses the configuration read when the driver connects. Reconnect after saving structural changes in Loxone Config.
 
 The driver recognizes `EFM`, `EnergyManager2` and `EnergyFlowMonitor`. If no monitor is visible, it tries to identify individual meters by name and type. The dashboard estimates the energy mix from simultaneous readings. Positive grid power means import. Positive battery power means discharge in the chart and charge in the native storage sensor.
 
@@ -60,11 +68,39 @@ Choose **Update existing driver** and upload the latest package. Reopen entity s
 
 Open **Browse** on a compatible zone to select a favorite, queue item or local library track. The driver discovers the audio server and player ID from the Miniserver. It checks subscribed zones for track details and cover art every ten seconds while connected.
 
-Audio browsing is experimental. The remote must be able to reach the audio server on the LAN, and the server must accept the requested HTTP operations. The driver sends no tablet credentials to the audio server. Without a linked server, favorites may still be available through the Miniserver. Browsing individual streaming service catalogs is unsupported.
+Audio browsing is experimental. The remote must be able to reach the audio server on the LAN, and the server must accept the requested HTTP operations. The driver sends no tablet credentials to the audio server. Without a linked server, favorites may still be available through the Miniserver.
+
+In the native player, open **Browse**, select a folder and tap a playable item.
+
+- Each **Spotify** account appears under its AudioServer display name, for example **Spotify - Youtube**. Select the account to open My playlists, Liked songs, Albums, Artists, Podcasts, Featured, New releases and Categories. Empty sections depend on your account and the server.
+- **Loxone Radio** opens the station directory. If the server returns an empty list, the driver checks the first 100 room favorites for saved Loxone Radio stations. **Radio** opens the directories advertised by the server, including TuneIn where available, presets and custom streams.
+- **Soundsuit** appears when configured and offers Stations and Schedules.
+
+The default account for the zone appears first. Browse and playback use the account you select. Available sections, playlists and stations depend on the server. The driver uses the [AudioServer service folder protocol](https://github.com/sonn-audio/core/blob/b7e0e96/docs/loxone-client-map.md). No separate Sonn installation is required.
+
+The [native search API](https://github.com/unfoldedcircle/core-api/blob/main/doc/entities/entity_media_player.md#media-searching) is available to API clients. The Remote player has no text search box yet. If you added the old Music search Web View, remove its tile and use the media player instead.
 
 <img src="docs/screenshots/playback-guide.png" width="160" alt="Fallback artwork showing previous, play and next touch areas">
 
 When artwork is missing, the playback guide marks the remote’s touch areas. Tap left for previous, center for play or pause and right for next. On zones with absolute volume feedback, unmute restores the volume saved during the current session.
+
+### Intercom
+
+<p align="center">
+  <img src="docs/screenshots/intercom-ready.png" width="31%" alt="Front door ready with live view and mute controls">
+  <img src="docs/screenshots/intercom.png" width="31%" alt="Incoming ring with dismiss button and saved replies">
+  <img src="docs/screenshots/intercom-muted.png" width="31%" alt="Muted doorbell with the option to unmute">
+</p>
+
+*IntercomV2 at 420 × 720 with simulated Ready, Ringing and Muted states. Third-party SIP door stations show the controls exposed by their Loxone block.*
+
+The driver looks for **Intercom** and **IntercomV2** blocks with a bell state in Loxone Config, including third-party SIP stations exposed through those blocks. Add the binary sensor to see ringing and the **Dismiss ring** button to silence the current ring. Dismissing a ring affects the Loxone block for everyone.
+
+Add the **Intercom** Web View to see the status while the panel is open. If the Miniserver provides a bell timestamp and a recorded JPEG, the panel shows the most recent snapshot. Both the snapshot and live view fill the card width at the original aspect ratio. **Dismiss ring** appears only while ringing. The classic Intercom block does not expose a mute switch. On V2 blocks, use **Mute** to mute future rings until unmuted, or tap a saved reply while ringing to speak it through the intercom. These controls appear only when their states are available.
+
+Tap **Live view** to request the local camera URL from the Miniserver. The driver reads multipart MJPEG at up to four frames per second or refreshes a JPEG about once per second. It stops when hidden or after two minutes. The last ring image remains separate. Live preview is experimental and requires an accessible LAN URL in the [Intercom video settings](https://www.loxone.com/enen/wp-content/uploads/sites/3/2026/04/1700_Structure-File.pdf#page=82). Some blocks, including IntercomV2, may omit this URL. Third-party SIP door stations can use HTTP Basic or Digest authentication. Configure the local JPEG or MJPEG URL in Loxone Config. Remote Connect and RTSP are unsupported. Camera credentials stay out of the page. Use a trusted network because HTTP cameras may transmit credentials without encryption.
+
+For a two-way conversation, use the Loxone app or a SIP client. The driver does not register a SIP extension, store SIP credentials or answer calls. The [Remote Web View](https://github.com/unfoldedcircle/core-api/blob/main/doc/entities/entity_webview.md#not-supported) lacks microphone access, WebRTC and media playback.
 
 ### Climate and sensors
 
@@ -88,6 +124,7 @@ Reconfigure the integration with the setup JSON blank and paste the key into the
 | Pairing succeeded but discovery failed | Retry with the JSON field blank to reuse the saved pairing. If no credentials were saved and the code was used, generate a new file and save the project again. |
 | The tablet appears offline in standby | The driver closes its WebSocket in standby and reconnects on wake. Some entities remain unavailable until their first reading arrives. |
 | Browse or artwork is missing | Refresh entity selection and check that the audio server is reachable from the remote. Some zones provide only playback and volume. |
+| Live view shows Camera unavailable | Check that the block exposes a local JPEG or MJPEG URL and that the remote can reach the camera. A saved snapshot can still work without a live URL. |
 | The energy history is empty | Check that the meters linked to the monitor record Statistics V2 data for the selected period. |
 
 ## Network and credentials

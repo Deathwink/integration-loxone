@@ -11,9 +11,11 @@ type powerInput struct {
 	scale float64
 }
 type monitor struct {
-	stats  []statSource
-	nodes  map[string][]powerInput
-	totals map[string]powerInput
+	roots    []*flowNode
+	branches map[string][]*flowNode
+	stats    []statSource
+	nodes    map[string][]powerInput
+	totals   map[string]powerInput
 }
 
 var metrics = []struct{ key, label, unit string }{
@@ -48,37 +50,13 @@ func newMonitor(v Control, meters map[string]Control) *monitor {
 			m.totals[role] = powerInput{id, scale}
 		}
 	}
-	var d struct {
-		Nodes []struct{ NodeType, CtrlUuid, ActualEfmState string }
-	}
-	json.Unmarshal(v.Details, &d)
-	// Like loxli, count top-level nodes only. Child loads are already included.
-	for _, n := range d.Nodes {
-		role := map[string]string{"Grid": "grid", "Production": "pv", "Storage": "battery", "Load": "home"}[n.NodeType]
-		if role == "" {
-			continue
-		}
-		meter := meters[roomKey(n.CtrlUuid)]
-		m.addStatistics(role, meter)
-		id, scale := v.state(n.ActualEfmState), powerScale(v)
-		if id == "" {
-			id, scale = meter.state("actual"), powerScale(meter)
-		}
-		if id == "" && n.ActualEfmState != "" && !strings.HasPrefix(n.ActualEfmState, "actual") {
-			id, scale = strings.ToLower(n.ActualEfmState), powerScale(v)
-		}
-		m.nodes[role] = append(m.nodes[role], powerInput{id, scale})
-		if role == "battery" {
-			if soc := meter.state("storage", "Slvl", "soc", "stateOfCharge"); soc != "" {
-				m.nodes["soc"] = append(m.nodes["soc"], powerInput{soc, 1})
-			}
-		}
-	}
+	m.branches = map[string][]*flowNode{}
+	m.configureTree(v, meters)
 	return m
 }
 
 func (m *monitor) has(role string) bool {
-	if m.totals[role].id != "" {
+	if len(m.branches[role]) > 0 || m.totals[role].id != "" {
 		return true
 	}
 	for _, n := range m.nodes[role] {
@@ -115,6 +93,17 @@ func (m *monitor) values(s *session) map[string]float64 {
 			}
 			total += val * n.scale
 		}
+		if branches := m.branches[role]; len(branches) > 0 {
+			total, complete = 0, true
+			for _, n := range branches {
+				value, ok := n.reading(s)
+				if !ok {
+					complete = false
+					break
+				}
+				total += value
+			}
+		}
 		if role == "soc" && len(nodes) > 1 {
 			complete = false
 		}
@@ -126,7 +115,7 @@ func (m *monitor) values(s *session) map[string]float64 {
 			}
 			total = val * input.scale
 		}
-		if role == "battery" {
+		if role == "battery" && (!complete || len(m.branches[role]) == 0) {
 			total = -total
 		}
 		if !math.IsInf(total, 0) && !math.IsNaN(total) {
@@ -204,10 +193,10 @@ func inferredMonitor(meters map[string]Control) *monitor {
 			continue
 		}
 		m.addStatistics(role, v)
-		if id := v.state("actual"); id != "" {
+		if id := v.state("actual", "actualValue"); id != "" {
 			m.nodes[role] = append(m.nodes[role], powerInput{id, powerScale(v)})
 			if role == "battery" {
-				if id := v.state("storage", "Slvl", "soc", "stateOfCharge"); id != "" {
+				if id := v.state("storage", "storageValue", "Slvl", "soc", "stateOfCharge"); id != "" {
 					m.nodes["soc"] = append(m.nodes["soc"], powerInput{id, 1})
 				}
 			}

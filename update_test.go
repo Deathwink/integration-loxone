@@ -38,6 +38,8 @@ func TestAudioResources(t *testing.T) {
 			t.Error("unexpected credentials")
 		}
 		switch r.URL.Path {
+		case "/audio/cfg/getservices":
+			fmt.Fprint(w, `{"getservices_result":[]}`)
 		case "/audio/7/status":
 			fmt.Fprint(w, `{"status_result":[{"title":"Arrival","artist":"Band","album":"Morning","coverurl":"/imgcache/art.jpg","mode":"play"}]}`)
 		case "/audio/cfg/getroomfavs/7/0/10":

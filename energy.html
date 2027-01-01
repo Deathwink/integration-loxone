@@ -10,7 +10,15 @@ header{padding:.75em 0;font-size:1.24em;font-weight:650}small,#status{font-size:
 button{color:inherit;background:#202020;border:0;border-radius:2em;padding:.65em .77em;font:600 .85em system-ui;cursor:pointer;touch-action:manipulation}
 button:active{background:#404040}button[aria-pressed=true]{color:black;background:white}button:disabled{opacity:.3}
 nav{gap:.3em;overflow:auto;scrollbar-width:none}.date{justify-content:center;gap:.45em;margin:.7em 0}.date button{border-radius:.5em;min-width:3em;font-size:1em;padding:.52em}.date #date{min-width:11em;font-size:.92em}
-svg{display:block;width:100%;max-height:68vh;margin:0 auto}text{fill:#c5c5c5;font-size:15px;text-anchor:middle}text.value{font-size:17px;font-weight:650;fill:white}
+header{gap:.5em}#title{flex:1;overflow-wrap:anywhere}#back{font-size:1em;padding:0;width:1.65em;height:1.65em}
+.reading{display:flex;align-items:center;text-align:left;width:100%;padding:.46em 0;gap:.8em;background:none;font:inherit;color:#ccc}
+.reading.child{padding-left:9%}
+.reading svg{flex:0 0 20%;width:20%;margin:0}
+.reading.child svg{flex-basis:22%;width:22%}
+.reading strong,.reading span{display:block;overflow-wrap:anywhere}
+.reading strong{font-weight:650;color:white;margin-bottom:.17em}
+.reading:not(button) svg{cursor:default}
+svg{display:block;width:100%;height:auto;margin:0 auto}text{fill:#c5c5c5;font-size:15px;text-anchor:middle}text.value{font-size:17px;font-weight:650;fill:white}
 .node{color:#888;cursor:pointer}.node circle{stroke-width:3;fill:#202020}.node path{stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round}.node circle,.node path{stroke:currentColor}
 .dot{display:none}.line{gap:.45em}.line>*{flex:1}
 section,article{background:#202020;border-radius:1em;padding:1em;margin:.5em 0;min-width:0}section span{color:#bbb;font-size:.85em}section strong{font-size:1.55em;display:block;margin-top:.5em}
@@ -23,32 +31,13 @@ article.zoom{position:fixed;inset:0;z-index:2;margin:0;border-radius:0;overflow:
 @media(prefers-reduced-motion:reduce){.dot{display:none!important}}
 </style>
 <main>
-<header>Energy flow <span id="status">Connecting</span></header>
+<header><button id="back" aria-label="Back" hidden>‹</button><span id="title">Energy flow</span><span id="status">Connecting</span></header>
 <nav id="tabs"></nav>
 <div class="date"><button id="prev" aria-label="Previous period">‹</button><button id="date" title="Return to today"></button><button id="next" aria-label="Next period">›</button></div>
-<svg id="flow" viewBox="0 0 350 385" role="img" aria-label="Live power flow">
-<path stroke="#929292" stroke-width="2" d="M175 82V301M61 194H289"/>
-<circle cx="175" cy="194" r="7" fill="#aaa"/>
-<g id="dots"></g>
-<g class="node" id="solar" transform="translate(175 82)">
-<text y="-61">Solar</text><text class="value" y="-41" id="pv"></text>
-<circle r="32"/><path d="M-7 -2a7 7 0 0 1 14 0M0 -16v3m-12 1 2 2m22-2-2 2M-16-3h3m26 0h3M-10 2h20l4 13h-28zM-12 8h24M-3 2l-2 13M3 2l2 13"/>
-</g>
-<g class="node" id="store" transform="translate(61 194)">
-<text class="value" y="-83" id="battery"></text><text class="value" y="-63" id="soc"></text><text y="-43" id="batteryLabel">Battery</text>
-<circle r="32"/><path d="M-16 0a16 16 0 0 1 30-7M14-14v8H6M16 0a16 16 0 0 1-30 7M-14 14V6h8M2-10-6 2h5v8L7-2H2z"/>
-</g>
-<g class="node" id="house" transform="translate(289 194)">
-<text class="value" y="-63" id="home"></text><text y="-43">Home</text>
-<circle r="32"/><path d="M-14 -1 0-14 14-1V12a2 2 0 0 1-2 2h-24a2 2 0 0 1-2-2zM0 14V4"/>
-</g>
-<g class="node" id="network" transform="translate(175 301)">
-<circle r="32"/><path d="M-11 16-2-16h4l9 32M-9-10H9M-12-5h24M-6 0l14 10-19 6M6 0-8 10l19 6"/>
-<text y="54" id="gridLabel">Grid</text><text class="value" y="75" id="grid"></text>
-</g>
-</svg>
-<div class="line" id="ratios"><section><span>Self-consumption</span><strong id="self">—</strong></section><section><span>Self-sufficiency</span><strong id="independent">—</strong></section></div>
-<div id="notice"></div><div id="charts"></div>
+<div id="breakdown" hidden></div>
+<svg id="flow" viewBox="0 0 350 1" role="group" aria-label="Live power flow"></svg>
+<div class="line" id="totals"><section><span>Energy produced</span><strong id="produced">—</strong></section><section><span>Grid import</span><strong id="imported">—</strong></section></div>
+<div id="history"><div id="notice"></div><div id="charts"></div></div>
 </main>
 <script>
 const el=id=>document.getElementById(id), num=Number.isFinite, green='#8dff6e',orange='#ff8138',blue='#16abff',pink='#ff0756';
@@ -82,30 +71,162 @@ for(const key of periods){
 }
 el('date').onclick=()=>{anchor=new Date();load()};
 for(const [id,n] of [['prev',-1],['next',1]])el(id).onclick=()=>{anchor=range(anchor,n)[0];load()};
-const flows={pv:['solar',175,114,175,194],battery:['store',175,194,93,194],home:['house',175,194,257,194],grid:['network',175,269,175,194]};
-for(const [key,[id,x,y,u,v]] of Object.entries(flows)){
- el(id).onclick=()=>el('chart-'+key)?.scrollIntoView({behavior:'smooth'});
- const dot=document.createElementNS('http://www.w3.org/2000/svg','circle');
- dot.id='dot-'+key;dot.setAttribute('r','4.5');dot.setAttribute('cx',x);dot.setAttribute('cy',y);dot.classList.add('dot');
- el('dots').append(dot);
- dot.animate?.([{transform:'translate(0,0)'},{transform:'translate('+(u-x)+'px,'+(v-y)+'px)'}],{duration:1850,iterations:Infinity})
+const icons={"pv": "M-7 -2a7 7 0 0 1 14 0M0 -16v3m-12 1 2 2m22-2-2 2M-16-3h3m26 0h3M-10 2h20l4 13h-28zM-12 8h24M-3 2l-2 13M3 2l2 13", "battery": "M-16 0a16 16 0 0 1 30-7M14-14v8H6M16 0a16 16 0 0 1-30 7M-14 14V6h8M2-10-6 2h5v8L7-2H2z", "home": "M-14 -1 0-14 14-1V12a2 2 0 0 1-2 2h-24a2 2 0 0 1-2-2zM0 14V4", "grid": "M-11 16-2-16h4l9 32M-9-10H9M-12-5h24M-6 0l14 10-19 6M6 0-8 10l19 6", "group": "M-14 -12H-5V-3H-14ZM5 -12H14V-3H5ZM-14 3H-5V12H-14ZM5 3H14V12H5Z"}
+const ns='http://www.w3.org/2000/svg'
+function svg(parent,tag,attrs,text){
+ const node=document.createElementNS(ns,tag)
+ for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value)
+ if(text!==undefined)node.textContent=text
+ parent.append(node)
+ return node
 }
-function render(d,status){
- el('status').textContent=status;el('status').className=status==='Live'?'live':'';
- for(const [key,[id]] of Object.entries(flows)){
- const n=d[key],active=num(n)&&Math.abs(n)>=.0005;
- const color=key==='pv'||key==='grid'&&n<0?green:key==='home'?orange:key==='battery'?blue:pink;
- el(id).style.color=active?color:'#858585';el(key).textContent=unit(Math.abs(n));
- const dot=el('dot-'+key);dot.style.display=active&&showLive()?'block':'none';dot.setAttribute('fill',color);
- const motion=dot.getAnimations?.()[0];
+let roots=[],trail=[],shape='',tiles=[]
+function clearReadings(nodes){
+ for(const node of nodes){
+ delete node.power;delete node.level
+ clearReadings(node.children||[])
+ }
+}
+function enter(i){
+ trail.push(i);layout();window.scrollTo(0,0)
+}
+el('back').onclick=()=>{trail.pop();layout();draw();window.scrollTo(0,0)}
+Object.assign(icons,{
+ rack:'M-14-12H14V12H-14ZM-14-5H14M-8 0l4 4-4 4M2 5h6',
+ heat:'M-15-10H15V10H-15ZM-12 10v3M12 10v3M6 6h5M2 0a7 7 0 1 1-14 0 7 7 0 1 1 14 0M-5 0q-4-4 0-5M-5 0q4-3 5 0M-5 0q3 4 0 5M-5 0q-4 3-5 0',
+ cycle:'M-13 0A13 13 0 0 1 0-13l-3-4m3 4-4 4M7-11A13 13 0 0 1 11 7l5-1m-5 1-2-5M6 12A13 13 0 0 1-12 6l-1 5m1-5 5 1',
+ tree:'M0-15a3 3 0 1 0 .1 0M-2-9-12 13H12L2-9M-6 0 4-4M-10 9 8 3',
+ car:'M-15 0l4-9H11l4 9v9H-15ZM-15 0H15M-11 5h4M7 5h4M-11 9v3M11 9v3',
+ light:'M-5 7C-5 3-11 2-11-5A11 11 0 0 1 11-5C11 2 5 3 5 7ZM-4 11H4M-2 15H2'
+})
+function iconKey(n){
+ const hint=(n.icon||'')+' '+n.name
+ for(const [key,re] of [
+ ['rack',/rack|server|terminal/i],['heat',/heat.?pump|pompa di calore|wärmepumpe/i],
+ ['tree',/christmas|albero|weihnacht/i],['car',/wallbox|electric.?car|charging.?station/i],
+ ['light',/lights?|luci|illuminazione|licht/i],['cycle',/recycl|accumulo|circulation/i],
+ ['home',/house|casa|building/i],['pv',/solar|fotovoltaico/i]
+ ])if(re.test(hint))return key
+ return n.role
+}
+function flowColor(node){
+ if(!num(node.power)||Math.abs(node.power)<.0005)return '#898989'
+ return (node.role==='pv'||node.role==='battery'?node.power>0:node.power<0)?green:orange
+}
+function flowValue(n){
+ if(!num(n))return '—'
+ return Math.abs(n)<1?fmt(Math.abs(n)*1000,0)+' W':fmt(Math.abs(n),1)+' kW'
+}
+function addGlyph(group,node,r,nested){
+ if(nested)svg(group,'circle',{r,cx:7,style:'stroke:#858585'})
+ svg(group,'circle',{r})
+ svg(group,'path',{d:icons[iconKey(node)]||icons.group})
+}
+function makeList(parent,nodes){
+ const list=el('breakdown')
+ list.replaceChildren()
+ const rows=parent?[parent,...nodes]:nodes
+ rows.forEach((node,i)=>{
+ const heading=parent&&i===0
+ const nested=!heading&&node.children?.length
+ const row=document.createElement(nested?'button':'div')
+ row.className='reading'+(parent&&!heading?' child':'')
+ row.setAttribute('aria-label',node.name)
+ if(nested)row.onclick=()=>enter(i-(parent?1:0))
+ const icon=svg(row,'svg',{viewBox:'-36 -36 72 72',class:'node','aria-hidden':'true'})
+ addGlyph(icon,node,29,nested)
+ const copy=document.createElement('div'),value=document.createElement('strong'),name=document.createElement('span')
+ name.textContent=node.name
+ copy.append(value,name);row.append(copy)
+ list.append(row)
+ tiles.push({group:icon,power:value})
+ })
+}
+function makeDiagram(nodes){
+ const flow=el('flow'),count=nodes.length
+ const radius=count===1?0:count===3?121:count>4?117:104
+ const cx=175,cy=radius+100
+ const height=count===1?150:Math.ceil(cy+radius*(count%2?Math.cos(Math.PI/count):1)+100)+(nodes.some((n,i)=>n.role==='battery'&&Math.cos(2*Math.PI*i/count)<-.5)?18:0)
+ flow.setAttribute('viewBox','0 0 350 '+height)
+ const links=svg(flow,'g',{stroke:'#999','stroke-width':2,fill:'none'})
+ nodes.forEach((node,i)=>{
+ const angle=2*Math.PI*i/count
+ const dx=Math.sin(angle),dy=-Math.cos(angle)
+ const x=cx+radius*dx,y=cy+radius*dy
+ const above=i===0||count>=4&&dy<.01
+ const nested=!!node.children?.length
+ const group=svg(flow,'g',{class:'node',transform:'translate('+x+' '+y+')',role:'button',tabindex:0,'aria-label':node.name})
+ const jump=()=>nested?enter(i):el('chart-'+node.role)?.scrollIntoView({behavior:'smooth'})
+ group.onclick=jump
+ group.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();jump()}}
+ svg(group,'rect',{x:-46,y:above?-91:-32,width:92,height:123,fill:'transparent'})
+ addGlyph(group,node,31,nested)
+ const limit=Math.min(count>=5?105:135,2*Math.min(x-2,348-x))
+ const name=svg(group,'text',{y:above?-43:54},node.name)
+ if(name.getComputedTextLength()>limit){name.setAttribute('textLength',limit);name.setAttribute('lengthAdjust','spacingAndGlyphs')}
+ const power=svg(group,'text',{class:'value'})
+ const level=svg(group,'text',{class:'value',y:above?-63:94})
+ let motion,dot
+ if(count>1){
+ const vx=dx*(radius-32),vy=dy*(radius-32)
+ svg(links,'line',{x1:cx,y1:cy,x2:cx+vx,y2:cy+vy})
+ dot=svg(flow,'circle',{r:4,cx,cy,class:'dot','pointer-events':'none'})
+ motion=dot.animate?.([{transform:'translate(0,0)'},{transform:'translate('+vx+'px,'+vy+'px)'}],{duration:1500+100*i,iterations:Infinity})
+ }
+ tiles.push({group,power,level,above,dot,motion})
+ })
+ if(count>1)svg(flow,'circle',{cx,cy,r:6.5,fill:'#aaa'})
+}
+function layout(){
+ let nodes=roots,parent=null
+ for(const i of trail){
+ if(!nodes[i]?.children?.length){trail=[];return layout()}
+ parent=nodes[i];nodes=parent.children
+ }
+ const list=!!parent||nodes.length>6
+ el('back').hidden=!parent
+ el('title').textContent=parent?.name||'Energy flow'
+ el('flow').style.display=list||!nodes.length?'none':'block'
+ el('breakdown').hidden=!list
+ el('totals').hidden=!!parent||!showLive()
+ el('history').hidden=!!parent
+ const rows=parent?[parent,...nodes]:nodes
+ const signature=JSON.stringify([trail,rows.map(n=>[n.role,n.name,n.icon,n.children?.length])])
+ if(signature!==shape){
+ shape=signature;tiles=[]
+ el('flow').replaceChildren();el('breakdown').replaceChildren()
+ if(list)makeList(parent,nodes)
+ else if(nodes.length)makeDiagram(nodes)
+ }
+ rows.forEach((node,i)=>{
+ const {group,power,level,above,dot,motion}=tiles[i]
+ const n=node.power,color=flowColor(node)
+ group.style.color=color
+ power.textContent=flowValue(n)
+ if(level){
+ power.setAttribute('y',above?(num(node.level)?-83:-63):75)
+ level.textContent=num(node.level)?fmt(node.level,0)+' %':''
+ }else if(num(node.level))power.textContent+=' · '+fmt(node.level,0)+' %'
+ if(dot){
+ const active=num(n)&&Math.abs(n)>=.0005
+ dot.style.display=active&&showLive()?'block':'none';dot.setAttribute('fill',color)
  if(motion){
- motion.effect.updateTiming({direction:n<0?'reverse':'normal'});
+ const toward=node.role==='pv'||node.role==='grid'?n>0:n<0
+ motion.effect.updateTiming({direction:toward?'reverse':'normal'})
  if(active&&showLive())motion.play();else motion.pause()
  }
  }
- el('gridLabel').textContent=d.grid>0?'Grid import':d.grid<0?'Grid export':'Grid';
- el('batteryLabel').textContent=d.battery>0?'Charging':d.battery<0?'Discharging':'Battery';
- for(const k of ['self','independent','soc'])el(k).textContent=num(d[k])?fmt(d[k],0)+'%':'—';
+ })
+}
+function render(d,status,nodes){
+ el('status').textContent=status;el('status').className=status==='Live'?'live':''
+ if(nodes){
+ roots=nodes
+ const has=(list,key)=>list.some(n=>n.role===key||has(n.children||[],key))
+ for(const [key,id] of [['pv','produced'],['grid','imported']])el(id).parentNode.hidden=!has(roots,key)
+ }
+ if(!nodes)clearReadings(roots)
+ if(showLive())layout()
 }
 function buckets(series){
  const power=period==='power',groups=new Map();
@@ -232,6 +353,27 @@ function draw(){
  graph(card.querySelector('canvas'),key,data,stack)
  }
 }
+// Positive counters measure imported energy separately from exports.
+function dailyEnergy(sets){
+ if(!sets?.length||sets.some(set=>!set?.length))return '—'
+ let sum=0
+ for(const set of sets)for(const point of set){
+ if(!num(point.v)||point.v<0)return '—'
+ sum+=point.v
+ }
+ return unit(sum,true)
+}
+async function totals(request){
+ if(!showLive()||document.hidden)return
+ let data={}
+ try{
+ const response=await fetch(location.pathname+'/history?period=day&summary=1&from='+start/1000+'&until='+end/1000,{signal:loading.signal})
+ if(response.ok)data=await response.json()
+ }catch{}
+ if(request!==seq)return
+ el('produced').textContent=dailyEnergy(data.pv)
+ el('imported').textContent=dailyEnergy(data.grid)
+}
 async function load(){
  loading?.abort();loading=new AbortController();
  const request=++seq;[start,end]=range(anchor);
@@ -239,8 +381,8 @@ async function load(){
  const opts={year:'numeric',month:'short'};if(period==='year')delete opts.month;
  if(['day','power','week'].includes(period))opts.day='numeric';
  el('date').textContent=start.toLocaleDateString('en-GB',opts)+(period==='week'?' – '+new Date(end-1).toLocaleDateString('en-GB',{day:'numeric',month:'short'}):'');
- el('next').disabled=current();el('ratios').hidden=!showLive();
- el('flow').style.display=showLive()?'block':'none';
+ el('next').disabled=current();el('totals').hidden=!showLive();el('produced').textContent=el('imported').textContent='—';
+ el('flow').style.display=showLive()?'block':'none'; if(showLive()){layout()}else{trail=[];el('back').hidden=true;el('breakdown').hidden=true;el('history').hidden=false;el('title').textContent='Energy flow'}
  rows=[];el('charts').replaceChildren();el('notice').textContent='Loading history…';draw();
  try{
  const response=await fetch(location.pathname+'/history?period='+period+'&from='+(start/1000)+'&until='+(end/1000),{signal:loading.signal});
@@ -248,16 +390,18 @@ async function load(){
  const series=await response.json();if(request!==seq)return;
  rows=buckets(series);el('notice').textContent=rows.length?'':showLive()?'Live samples only · no recorded history':'No recorded data for this period';
  }catch{if(request!==seq)return;el('notice').textContent='History unavailable'}
- draw()
+ draw();totals(request)
 }
+setInterval(()=>totals(seq),60000);
+document.addEventListener('visibilitychange',()=>totals(seq));
 async function refresh(){
  if(!document.hidden){
  try{
- const response=await fetch(location.pathname+'/values',{cache:'no-store'});
+ const response=await fetch(location.pathname+'/values?tree=1',{cache:'no-store'});
  if(!response.ok)throw Error();
- const d=await response.json();
+ const {values:d,nodes}=await response.json();
  if(lastDay&&lastDay!==new Date().toDateString()){local=[];anchor=new Date();load()}
- lastDay=new Date().toDateString();render(d,Object.keys(d).length?'Live':'Waiting');
+ lastDay=new Date().toDateString();render(d,Object.keys(d).length?'Live':'Waiting',nodes||[]);
  const sample={...d,t:Date.now()};if(num(d.battery))sample.battery=-d.battery;
  if(local.length&&sample.t-local.at(-1).t<30000)local[local.length-1]={...sample,t:local.at(-1).t};
  else local.push(sample);

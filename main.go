@@ -36,7 +36,8 @@ type Message struct {
 		ID      string   `json:"entity_id"`
 		Cmd     string   `json:"cmd_id"`
 		Params  M
-		Filter  map[string]string
+		Filter  M
+		Query   string
 	} `json:"msg_data"`
 }
 
@@ -57,7 +58,7 @@ func save(path string, c Config) error {
 	return os.Rename(f.Name(), path)
 }
 func serve(w http.ResponseWriter, r *http.Request) {
-	if strings.HasPrefix(r.URL.Path, "/energy/") {
+	if strings.HasPrefix(r.URL.Path, "/energy/") || strings.HasPrefix(r.URL.Path, "/panel/") {
 		localDashboard.ServeHTTP(w, r)
 		return
 	}
@@ -431,9 +432,13 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 						if !slices.Contains(supported, "webview") || dashboardURL == "" {
 							continue
 						}
-						e.Options = M{"url": dashboardURL + e.ID}
+						base := dashboardURL
+						if e.panel != "" {
+							base = strings.TrimSuffix(base, "energy/") + "panel/"
+						}
+						e.Options = M{"url": base + e.ID}
 					}
-					if t := d.Filter["entity_type"]; t == "" || t == e.Kind {
+					if t := d.Filter["entity_type"]; t == nil || t == "" || t == e.Kind {
 						if link != nil {
 							e.Attributes = link.attributes(e)
 						} else {
@@ -497,6 +502,26 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 				}
 				resp(m.ID, "entity_states", 200, states)
 				syncStates()
+			case "search_media":
+				e := catalog[d.ID]
+				if link == nil {
+					result(503)
+					continue
+				}
+				if !slices.Contains(e.Features, "search_media") {
+					result(404)
+					continue
+				}
+				scope := d.MediaID
+				if scope == "" || scope == "root" {
+					scope = "spotify"
+				}
+				page, code := link.search(ctx, e, scope, d.Query, d.Paging)
+				if code != 200 {
+					result(code)
+				} else {
+					resp(m.ID, "media_search", 200, page)
+				}
 			case "browse_media":
 				e := catalog[d.ID]
 				if link == nil {

@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intercom</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101010;color:#fafafa;font:500 clamp(13px,4.1vw,19px) system-ui,sans-serif;color-scheme:dark}
+article{max-width:500px;margin:auto;padding:0 4% 1em}
+header,button,.row,aside{display:flex;align-items:center}
+header{gap:12px;justify-content:space-between;padding:.92em 0}
+h1,h2,p{margin:0}
+h1{font-size:1.24em;line-height:1.2;font-weight:650;overflow-wrap:anywhere}
+h2{display:flex;align-items:center;gap:.45em;font-size:.86em;font-weight:550;white-space:nowrap;color:#aaa}
+h2:before{content:'';height:.6em;width:.6em;background:currentColor;border-radius:50%}
+.ready{color:#94fa72}.ring{color:#ff9044}.muted{color:#6fcaff}
+svg{width:1.3em;height:1.3em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+button{border:0;background:#222;color:white;font:600 .92em system-ui;gap:.52em;justify-content:center;min-height:3.25em;padding:.65em;border-radius:1em;touch-action:manipulation;cursor:pointer}
+button:active{filter:brightness(.7)}button:focus-visible{outline:2px solid #16abff}
+.row{gap:.55em;margin-top:.7em}
+.row button{flex:1;border-radius:3em}
+#live{background:#fafafa;color:#101010}
+#live.active{background:#ff8138;color:#101010}
+section{background:#202020;border-radius:1.05em;overflow:hidden}
+#preview{position:relative;display:grid;place-items:center;aspect-ratio:16/10;background:#191919}
+#preview img{position:absolute;width:100%;height:100%;object-fit:contain;inset:0;background:#111}
+#placeholder{display:grid;justify-items:center;gap:.85em;color:#bbb;font-size:.91em}
+#orb{display:grid;place-items:center;border:2.5px solid currentColor;border-radius:50%;width:5.25em;height:5.25em;background:#202020;box-shadow:0 0 0 .58em #242424;margin-bottom:.5em}
+#orb svg{width:2.5em;height:2.5em;stroke-width:1.45}
+aside{padding:.86em 1em;gap:.55em;font-size:.87em;color:#ccc;min-height:3.4em}
+aside svg{color:#16abff}
+main{display:grid;gap:.55em}
+main:not(:empty){margin-top:.7em}
+main button{justify-content:flex-start;padding-left:1em;text-align:left}
+main button svg{color:#16abff}
+main .dismiss{background:#ff8138;color:#101010;justify-content:center}
+.dismiss svg{color:inherit}
+main .mute svg{color:#9aff77}
+main label,p{font-size:.87em;color:#bbb}
+main label{margin:.5em 0 .1em .3em}
+p{text-align:center;margin-top:.7em}
+[hidden]{display:none!important}
+</style>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+<symbol id="bell" viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0c0 5 2 6 2 7H3c0-1 2-2 2-7M10 20q2 3 4 0M12 2v1"/></symbol>
+<symbol id="silent" viewBox="0 0 24 24"><path d="M3 3l18 18M5 9c0 6-2 7-2 8h14M9 4a7 7 0 0 1 10 6l.3 3M10 20q2 3 4 0"/></symbol>
+<symbol id="video" viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="M16 10l6-4v12l-6-4"/></symbol>
+<symbol id="stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></symbol>
+<symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="voice" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></symbol>
+</svg>
+<article>
+<header><h1>Intercom</h1><h2>Connecting</h2></header>
+<section>
+<div id="preview">
+<div id="placeholder"><div id="orb"><svg><use href="#bell"/></svg></div><span>Waiting for status</span></div>
+<img id="snapshot" hidden alt="Last recorded ring"><img id="camera" hidden alt="Live camera">
+</div>
+<aside><svg><use href="#clock"/></svg><span id="date">No recorded rings</span><span id="status" role="status" hidden></span></aside>
+</section>
+<div class="row"><button id="live"><svg><use href="#video"/></svg><span>Live view</span></button></div>
+<main></main><p role="status"></p>
+</article>
+<script>
+const $=s=>document.querySelector(s), box=$('main'), img=$('#snapshot')
+let busy=false, loading=false, last='', stamp=''
+const live=$('#live'), camera=$('#camera'), statusLine=$('#status')
+// Use the full card width for both saved images and live frames.
+function sizePreview(){
+ const frame=!camera.hidden?camera:!img.hidden?img:null
+ const ratio=frame?.naturalWidth&&frame.naturalHeight?frame.naturalWidth+'/'+frame.naturalHeight:'16/10'
+ const preview=$('#preview')
+ if(preview.style.aspectRatio.replaceAll(' ','')!==ratio)preview.style.aspectRatio=ratio
+ $('#placeholder').hidden=!!frame
+}
+camera.onload=img.onload=sizePreview
+let stream
+function setLive(active,message){
+ live.classList.toggle('active',active)
+ live.querySelector('span').textContent=active?'Stop live view':'Live view'
+ live.querySelector('use').setAttribute('href',active?'#stop':'#video')
+ statusLine.textContent=message
+ statusLine.hidden=!message
+ $('#date').hidden=!!message
+ $('aside use').setAttribute('href',message?'#video':'#clock')
+}
+function stopLive(message=''){
+ stream?.abort();stream=null
+ setLive(false,message);camera.hidden=true;sizePreview()
+ if(camera.src)URL.revokeObjectURL(camera.src)
+ }
+live.onclick=async()=>{
+ if(stream){stopLive();return}
+ const controller=new AbortController()
+ stream=controller;setLive(true,'Connecting…')
+ let timer
+ function watch(){clearTimeout(timer);timer=setTimeout(()=>{if(stream===controller)stopLive('Camera timeout')},15000)}
+ watch()
+ try{
+ const res=await fetch(location.pathname,{method:'POST',headers:{'X-Loxone':'1','Content-Type':'application/json'},body:'{"action":"live"}',signal:controller.signal})
+ if(!res.ok){
+ const reason=res.status===502?(await res.text()).trim():res.status===404?'No local camera URL available.':'Intercom offline.'
+ if(stream===controller)stopLive(reason)
+ return
+}
+ const reader=res.body.getReader()
+ let buf=new Uint8Array(4),offset=0,header=true
+ while(stream===controller){
+ const {done,value}=await reader.read()
+ if(done||stream!==controller)break
+ let i=0
+ while(i<value.length){
+ const n=Math.min(value.length-i,buf.length-offset)
+ buf.set(value.subarray(i,i+n),offset);i+=n;offset+=n
+ if(offset!==buf.length)continue
+ if(header){
+ const length=new DataView(buf.buffer).getUint32(0)
+ if(!length||length>2097152)throw Error()
+ buf=new Uint8Array(length)
+ }else{
+ if(camera.src)URL.revokeObjectURL(camera.src)
+ camera.src=URL.createObjectURL(new Blob([buf],{type:'image/jpeg'}))
+ camera.hidden=false;statusLine.textContent='Live · Auto-stop after 2 min';watch()
+ buf=new Uint8Array(4)
+ }
+ header=!header;offset=0
+ }
+ }
+ if(stream===controller)stopLive('Live view ended.')
+ }catch(e){if(stream===controller)stopLive('Stream interrupted · check the connection.')}
+ finally{clearTimeout(timer)}
+}
+window.onpagehide=()=>stopLive()
+async function request(data){
+ const res=await fetch(location.pathname,{method:'POST',headers:{'X-Loxone':'1','Content-Type':'application/json'},body:JSON.stringify(data)})
+ if(!res.ok)throw Error('Request failed')
+ return data.action==='image'?res.blob():res.json()
+}
+function button(label,data){
+ const b=document.createElement('button')
+ const icon={dismiss:'silent',mute:'silent',unmute:'bell',reply:'voice'}[data.action]
+ b.className=data.action
+ b.innerHTML='<svg><use href="#'+icon+'"/></svg>'
+ b.append(document.createTextNode(label))
+ if(data.action==='mute'||data.action==='unmute')$('.row').append(b)
+ else box.append(b)
+ b.onclick=async()=>{
+ if(busy)return
+ busy=true;$('p').textContent='Sending…'
+ try{await request(data);$('p').textContent='Command accepted.'}
+ catch(e){$('p').textContent='Command failed. Check the intercom.'}
+ busy=false;update()
+ }
+}
+async function update(){
+ if(document.hidden||loading||busy)return
+ loading=true
+ try{
+ const s=await request({action:'state'})
+ const key=JSON.stringify(s)
+ if(last===key)return
+ $('.row button:not(#live)')?.remove()
+ last=key
+ $('h1').textContent=s.name
+ const state=s.ringing?'ring':s.muted?'muted':s.ringing===false?'ready':''
+ $('h2').textContent=({ring:'Ringing',muted:'Muted',ready:'Ready'})[state]||'Waiting'
+ $('h2').className=$('#orb').className=state
+ $('#orb use').setAttribute('href',s.muted&&!s.ringing?'#silent':'#bell')
+ $('#placeholder span').textContent=({ring:'Someone is at the door',muted:'Doorbell muted',ready:'Doorbell ready'})[state]||'Waiting for status'
+  box.textContent=''
+ if(s.ringing){
+ button('Dismiss ring',{action:'dismiss'})
+ if(s.answers?.length){
+ const h=document.createElement('label');h.textContent='Speak a saved reply';box.append(h)
+ s.answers.forEach((label,index)=>{if(label)button(label,{action:'reply',index,label})})
+ }
+ }
+ if(typeof s.muted==='boolean')button(s.muted?'Unmute':'Mute',{action:s.muted?'unmute':'mute'})
+ if(stamp!==s.snapshot){
+ stamp=s.snapshot;img.hidden=true;sizePreview()
+ if(img.src)URL.revokeObjectURL(img.src)
+ $('#date').textContent='No recorded rings'
+ if(stamp){
+ $('#date').textContent='Last ring · '+stamp.replace(/(....)(..)(..)(..)(..)(..)/,'$3/$2/$1 · $4:$5')
+ try{img.src=URL.createObjectURL(await request({action:'image',id:stamp}));img.hidden=false}
+ catch(e){$('#date').textContent+=' · No image'}
+ }
+ }
+ }catch(e){stopLive();$('.row button:not(#live)')?.remove();$('#placeholder span').textContent='Intercom offline';$('#orb').className='';last='';stamp='';img.hidden=true;sizePreview();$('#date').textContent='No recorded rings';box.textContent='';$('h2').className='';$('h2').textContent='Offline'}
+ finally{loading=false}
+}
+document.onvisibilitychange=()=>document.hidden?stopLive():update();setInterval(update,1500);update()
+</script></html>
