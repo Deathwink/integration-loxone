@@ -1,12 +1,12 @@
 {
   "driver_id": "loxone",
-  "version": "0.2.10",
+  "version": "0.2.11",
   "min_core_api": "0.20.0",
   "name": {"en":"Loxone"},
   "description": {"en":"Managed tablet for Loxone Miniserver (experimental)"},
   "icon": "uc:integration",
   "developer": {"name":"Enrico Mazzoli"},
-  "release_date": "2026-12-31",
+  "release_date": "2027-01-01",
   "setup_data_schema": {
     "title":{"en":"Managed tablet"},
     "settings":[

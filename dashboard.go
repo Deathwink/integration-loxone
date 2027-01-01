@@ -47,7 +47,7 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	path := strings.TrimPrefix(r.URL.Path, "/energy/")
-	id := strings.TrimSuffix(path, "/values")
+	id := strings.TrimSuffix(strings.TrimSuffix(path, "/values"), "/history")
 	if !validID.MatchString(id) {
 		http.NotFound(w, r)
 		return
@@ -62,6 +62,10 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	d.RUnlock()
 	if link == nil || e.Kind != "webview" || e.flow == nil {
 		http.Error(w, "Offline", 503)
+		return
+	}
+	if path == id+"/history" {
+		d.history(w, r, link, e.flow)
 		return
 	}
 	link.mu.RLock()

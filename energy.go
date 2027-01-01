@@ -11,6 +11,7 @@ type powerInput struct {
 	scale float64
 }
 type monitor struct {
+	stats  []statSource
 	nodes  map[string][]powerInput
 	totals map[string]powerInput
 }
@@ -20,7 +21,10 @@ var metrics = []struct{ key, label, unit string }{
 }
 
 func powerScale(v Control) float64 {
-	format := strings.TrimSpace(v.detail("actualFormat"))
+	return unitScale(v.detail("actualFormat"))
+}
+func unitScale(format string) float64 {
+	format = strings.TrimSuffix(strings.TrimSpace(format), "h")
 	if strings.HasSuffix(format, "kW") || format == "" {
 		return 1
 	}
@@ -34,7 +38,7 @@ func powerScale(v Control) float64 {
 }
 
 func newMonitor(v Control, meters map[string]Control) *monitor {
-	m := &monitor{map[string][]powerInput{}, map[string]powerInput{}}
+	m := &monitor{nodes: map[string][]powerInput{}, totals: map[string]powerInput{}}
 	for role, key := range map[string]string{"pv": "Ppwr", "grid": "Gpwr", "battery": "Spwr", "soc": "Ssoc", "home": "Cpwr"} {
 		if id := v.state(key, strings.ToLower(key)); id != "" {
 			scale := powerScale(v)
@@ -55,6 +59,7 @@ func newMonitor(v Control, meters map[string]Control) *monitor {
 			continue
 		}
 		meter := meters[roomKey(n.CtrlUuid)]
+		m.addStatistics(role, meter)
 		id, scale := v.state(n.ActualEfmState), powerScale(v)
 		if id == "" {
 			id, scale = meter.state("actual"), powerScale(meter)
@@ -198,6 +203,7 @@ func inferredMonitor(meters map[string]Control) *monitor {
 		default:
 			continue
 		}
+		m.addStatistics(role, v)
 		if id := v.state("actual"); id != "" {
 			m.nodes[role] = append(m.nodes[role], powerInput{id, powerScale(v)})
 			if role == "battery" {

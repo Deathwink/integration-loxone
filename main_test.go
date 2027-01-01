@@ -117,13 +117,25 @@ func exerciseRemote(t *testing.T, modern bool) {
 					reply = `{"LL":{"Code":200,"value":{"uuid":"tab","username":"tablet","token":"managed-token"}}}`
 				}
 			case cmd == "data/LoxAPP3.json":
-				packet(1, []byte(`{"rooms":{"r":{"name":"Sala"}},"controls":{"player":{"name":"Music","type":"AudioZoneV2","states":{"volume":"vol","playState":"play"}},"room":{"name":"Climate","type":"IRoomControllerV2","states":{"tempActual":"t","tempTarget":"target","operatingMode":"mode"}},"efm":{"name":"Energy","type":"EFM","states":{"Ppwr":"00000001-0000-0000-0000000000000000"}},"a":{"name":"Tenda","type":"Jalousie","room":"r","states":{"position":"00000001-0000-0000-0000000000000000"}},"b":{"name":"Hidden","type":"Switch","isSecured":true},"c":{"name":"Luce","type":"LightControllerV2","subControls":{"c/AI1":{"type":"Dimmer","name":"Led"}}}}}`))
+				packet(1, []byte(`{"rooms":{"r":{"name":"Sala"}},"controls":{"player":{"name":"Music","type":"AudioZoneV2","states":{"volume":"vol","playState":"play","sourceList":"00000002-0000-0000-0000000000000000"}},"room":{"name":"Climate","type":"IRoomControllerV2","states":{"tempActual":"t","tempTarget":"target","operatingMode":"mode"}},"meter":{"name":"Solar","type":"Meter","statisticV2":{"groups":[{"id":1,"mode":12,"dataPoints":[{"output":"actual"}]}]}},"efm":{"name":"Energy","type":"EFM","details":{"nodes":[{"nodeType":"Production","ctrlUuid":"meter"}]},"states":{"Ppwr":"00000001-0000-0000-0000000000000000"}},"a":{"name":"Tenda","type":"Jalousie","room":"r","states":{"position":"00000001-0000-0000-0000000000000000"}},"b":{"name":"Hidden","type":"Switch","isSecured":true},"c":{"name":"Luce","type":"LightControllerV2","subControls":{"c/AI1":{"type":"Dimmer","name":"Led"}}}}}`))
 				continue
 			case cmd == "jdev/sps/enablebinstatusupdate":
 				payload := make([]byte, 24)
 				payload[0] = 1
 				binary.LittleEndian.PutUint64(payload[16:], math.Float64bits(.3))
 				packet(2, payload)
+				favorites := []byte(`{"getroomfavs_result":[{"items":[{"name":"Radio","slot":4}]}]}`)
+				text := make([]byte, 36+(len(favorites)+3)&^3)
+				text[0] = 2
+				binary.LittleEndian.PutUint32(text[32:], uint32(len(favorites)))
+				copy(text[36:], favorites)
+				packet(3, text)
+			case cmd == "jdev/sps/getStatistic/meter/raw/1700000000/1700086399/all/1":
+				history := make([]byte, 12)
+				binary.LittleEndian.PutUint32(history, 1700000000)
+				binary.LittleEndian.PutUint64(history[4:], math.Float64bits(1.25))
+				packet(1, history)
+				continue
 			case cmd == "keepalive":
 				packet(6, nil)
 				continue
@@ -229,6 +241,16 @@ func exerciseRemote(t *testing.T, modern bool) {
 			if err != nil || values["pv"] != 0.3 {
 				t.Fatal(err, values)
 			}
+			res, err = http.Get(url + "/history?from=1700000000&until=1700086400&period=power")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var series map[string][][]point
+			err = json.NewDecoder(res.Body).Decode(&series)
+			res.Body.Close()
+			if err != nil || len(series["pv"]) != 1 || series["pv"][0][0].Value != 1.25 {
+				t.Fatal(err, series)
+			}
 		}
 		if entry["entity_type"] == "button" && entry["attributes"].(M)["state"] != "AVAILABLE" {
 			t.Fatal("missing initial button state")
@@ -239,6 +261,13 @@ func exerciseRemote(t *testing.T, modern bool) {
 	}
 	if len(list) != 7 || list[0].(M)["area"] != "Sala" {
 		t.Fatal(list)
+	}
+	request("browse_media", M{"entity_id": "lox_player"})
+	page := read("media_browse")["msg_data"].(M)
+	idMedia := page["media"].(M)["items"].([]any)[0].(M)["media_id"]
+	request("entity_command", M{"entity_id": "lox_player", "cmd_id": "play_media", "params": M{"media_id": idMedia, "media_type": "music"}})
+	if read("result")["code"] != 200.0 || <-called != "/jdev/sps/io/player/playZoneFav/4/force" {
+		t.Fatal("play favorite")
 	}
 	request("subscribe_events", M{"entity_ids": []string{"lox_a"}})
 	read("result")

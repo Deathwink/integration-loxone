@@ -184,6 +184,9 @@ func publicKey(ctx context.Context, host string) (*rsa.PublicKey, error) {
 }
 
 type session struct {
+	history       chan historyRequest
+	tracks        map[string]audioInfo
+	poll          map[string]time.Time
 	restoreVolume map[string]float64
 	ws            *websocket.Conn
 	replies       chan []byte
@@ -214,6 +217,15 @@ func (s *session) read() {
 			kind = data[1]
 			if kind == 5 {
 				return
+			}
+			if binary.LittleEndian.Uint32(data[4:]) == 0 && kind == 1 {
+				select {
+				case s.replies <- nil:
+				default:
+					return
+				}
+				kind = 0
+				continue
 			}
 			if binary.LittleEndian.Uint32(data[4:]) == 0 {
 				kind = 0

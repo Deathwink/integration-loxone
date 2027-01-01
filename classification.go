@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -123,6 +124,7 @@ func (e *Entity) classifySensor(v Control, category string) {
 	}
 	if e.Class == "temperature" {
 		opts["native_unit"] = unit
+		opts["decimals"] = 1
 	}
 	if unit != "" && e.Class != "temperature" {
 		opts["custom_unit"] = unit
@@ -130,7 +132,11 @@ func (e *Entity) classifySensor(v Control, category string) {
 	e.unit = unit
 }
 
+func oneDecimal(v float64) float64 { return math.Round(v*10) / 10 }
 func (e Entity) measurementAttributes(v float64) M {
+	if e.Class == "temperature" {
+		v = oneDecimal(v)
+	}
 	a := M{"state": "ON", "value": v}
 	if e.Class == "binary" {
 		a["value"] = "off"

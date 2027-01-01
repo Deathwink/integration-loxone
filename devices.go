@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"net/url"
+
 	"slices"
 	"strconv"
 	"strings"
@@ -53,7 +53,7 @@ func (e *Entity) climate(v Control) {
 func (s *session) climateAttributes(e Entity) M {
 	a := M{"state": "UNKNOWN"}
 	if value, ok := s.number(e.pos); ok {
-		a["current_temperature"] = value
+		a["current_temperature"] = oneDecimal(value)
 	}
 	if mode, ok := s.number(e.refs["operatingMode"]); ok {
 		switch mode {
@@ -69,7 +69,7 @@ func (s *session) climateAttributes(e Entity) M {
 	}
 	for _, key := range []string{"tempTarget", "comfortTemperature"} {
 		if t, ok := s.number(e.refs[key]); ok {
-			a["target_temperature"] = t
+			a["target_temperature"] = oneDecimal(t)
 			break
 		}
 	}
@@ -215,8 +215,30 @@ func (s *session) mediaAttributes(e Entity) M {
 			a[pair[1]] = t
 		}
 	}
-	if u, err := url.Parse(s.texts[e.refs["cover"]]); err == nil && u.User == nil && u.Hostname() != "" && (u.Scheme == "http" || u.Scheme == "https") {
-		a["media_image_url"] = u.String()
+	track := s.tracks[e.ID]
+	for _, entry := range [][2]string{{"media_title", track.Station}, {"media_title", track.Title}, {"media_artist", track.Artist}, {"media_album", track.Album}} {
+		if entry[1] != "" {
+			a[entry[0]] = entry[1]
+		}
+	}
+	if e.refs["playState"] == "" && a["state"] != "OFF" {
+		switch track.Mode {
+		case "play", "resume":
+			a["state"] = "PLAYING"
+		case "pause":
+			a["state"] = "PAUSED"
+		case "stop":
+			a["state"] = "ON"
+		}
+	}
+	cover := ""
+	for _, raw := range []string{track.CoverURL, track.Parent.CoverURL, s.texts[e.refs["cover"]]} {
+		if cover = e.zone.cover(raw); cover != "" {
+			break
+		}
+	}
+	if cover != "" {
+		a["media_image_url"] = cover
 	} else if a["state"] == "PLAYING" {
 		a["media_image_url"] = pauseGuide()
 	} else {
@@ -236,7 +258,7 @@ func (s *session) mediaAttributes(e Entity) M {
 		}
 		a["media_artist"] = label
 	}
-	if e.refs["album"] != "" && a["media_album"] == nil {
+	if (e.refs["album"] != "" || e.zone.base != "") && a["media_album"] == nil {
 		a["media_album"] = ""
 	}
 	if e.refs["sourceList"] != "" {
@@ -267,7 +289,7 @@ func (s *session) mediaCommand(e Entity, cmd string, p M) string {
 		if power, ok := s.number(e.refs["power"]); ok && power == 0 {
 			return "play"
 		}
-		if play, ok := s.number(e.refs["playState"]); ok && play == 2 {
+		if play, ok := s.number(e.refs["playState"]); ok && play == 2 || !ok && (s.tracks[e.ID].Mode == "play" || s.tracks[e.ID].Mode == "resume") {
 			return "pause"
 		}
 		return "play"

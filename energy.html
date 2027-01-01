@@ -4,47 +4,251 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Energy flow</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#080e13;color:#eff8ff;font:500 min(4vw,2.7vh) system-ui,sans-serif;font-variant-numeric:tabular-nums}
-main{width:100%;height:100vh;padding:4%;display:grid;grid-template-rows:auto 1fr auto;gap:2vh}
-header,footer,.row{display:flex;align-items:center;justify-content:space-between}
-header{font-weight:650;font-size:1.28em}small{font-size:.68em;color:#93acbf;font-weight:500}#status.live{color:#55dfb4}
-section{display:grid;grid-template-columns:1fr 1fr 1fr;grid-template-rows:1fr .4fr 1fr .4fr 1fr;align-items:center;text-align:center}
-article{border:1px solid #263645;border-radius:1em;padding:.6em 0;background:#111b24;display:grid;gap:.22em;align-content:center}
-article svg{width:1.55em;height:1.55em;justify-self:center;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}@media(max-aspect-ratio:3/4){article{padding:.8em 0}}article b{font-size:1.26em}article span{font-size:.84em;color:#afc4d2}article small{font-size:.8em;color:inherit}
-#production{grid-area:1/2;color:#ffcd62}#house{grid-area:3/2;color:#87cafa}#storage{grid-area:5/2;color:#60e5bc}
-#network{grid-area:3/1;margin-right:1em;color:#c5abff}#level{grid-area:5/3;margin-left:.5em;color:#60e5bc;font-size:1.35em}
-i{font-style:normal;font-size:1.5em}#sun{grid-area:2/2;color:#ffcd62}#cell{grid-area:4/2;color:#60e5bc}
-#wire{grid-area:3/1;justify-self:end;color:#c5abff;font-size:1.15em}
-footer{gap:6%}footer div{flex:1;font-size:.81em;color:#afc4d2}footer b{display:block;color:white;font-size:1.6em}
-meter{width:100%;height:.65em;border:none;background:#20313e}meter::-webkit-meter-bar{background:#20313e;border:0}meter::-webkit-meter-optimum-value{background:#56d9b7}
+*{box-sizing:border-box}body{margin:0;background:#101010;color:#fafafa;font:500 clamp(12px,4.1vw,19px) system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:500px;margin:auto;padding:0 4% 1em}header,nav,.line,.date{display:flex;align-items:center;justify-content:space-between}
+header{padding:.75em 0;font-size:1.24em;font-weight:650}small,#status{font-size:.68em;color:#aaa;font-weight:500}#status.live{color:#94fa72}
+button{color:inherit;background:#202020;border:0;border-radius:2em;padding:.65em .77em;font:600 .85em system-ui;cursor:pointer;touch-action:manipulation}
+button:active{background:#404040}button[aria-pressed=true]{color:black;background:white}button:disabled{opacity:.3}
+nav{gap:.3em;overflow:auto;scrollbar-width:none}.date{justify-content:center;gap:.45em;margin:.7em 0}.date button{border-radius:.5em;min-width:3em;font-size:1em;padding:.52em}.date #date{min-width:11em;font-size:.92em}
+svg{display:block;width:100%;max-height:68vh;margin:0 auto}text{fill:#c5c5c5;font-size:15px;text-anchor:middle}text.value{font-size:17px;font-weight:650;fill:white}
+.node{color:#888;cursor:pointer}.node circle{stroke-width:3;fill:#202020}.node path{stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round}.node circle,.node path{stroke:currentColor}
+.dot{display:none}.line{gap:.45em}.line>*{flex:1}
+section,article{background:#202020;border-radius:1em;padding:1em;margin:.5em 0;min-width:0}section span{color:#bbb;font-size:.85em}section strong{font-size:1.55em;display:block;margin-top:.5em}
+article button{display:flex;width:100%;align-items:center;justify-content:space-between;padding:0;background:none;font-size:1.08em;text-align:left}article button b{font-weight:600}article button b:after{content:" ⤢";color:#aaa}
+canvas{width:100%;height:43vw;max-height:235px;display:block;margin:.8em 0 .4em}
+article.zoom{position:fixed;inset:0;z-index:2;margin:0;border-radius:0;overflow:auto}article.zoom canvas{height:68vh;max-height:none}article.zoom button b:after{content:" ×"}
+.legend{display:flex;flex-wrap:wrap;gap:.65em;font-size:.83em}.legend i{display:inline-block;width:.7em;height:.7em;margin-right:.35em;border-radius:50%}
+#notice{font-size:.85em;text-align:center;color:#bbb;margin:.6em 0} [hidden]{display:none!important}
+@media(max-width:300px){button{padding:.7em .5em}section,article{padding:.7em}}
+@media(prefers-reduced-motion:reduce){.dot{display:none!important}}
 </style>
 <main>
-<header>Energy flow <small id="status">Connecting</small></header>
-<section>
-<article id="production"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0"/></svg><span>Production</span><b id="pv">—</b><small>kW</small></article><i id="sun"></i>
-<article id="network"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg><span id="direction">Grid</span><b id="grid">—</b><small>kW</small></article><i id="wire"></i>
-<article id="house"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 11 12 3l10 8M5 9v12h5v-7h4v7h5V9"/></svg><span>Home</span><b id="home">—</b><small>kW</small></article><i id="cell"></i>
-<article id="storage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h17v12H2zM22 10v4M6 10v4m4-4v4m4-4v4"/></svg><span id="charge">Battery</span><b id="battery">—</b><small>kW</small></article><b id="level"></b>
-</section>
-<footer><div>Self-consumption<b id="self">—</b><meter id="mself" max="100"></meter></div>
-<div>Self-sufficiency<b id="independent">—</b><meter id="mindependent" max="100"></meter></div></footer>
+<header>Energy flow <span id="status">Connecting</span></header>
+<nav id="tabs"></nav>
+<div class="date"><button id="prev" aria-label="Previous period">‹</button><button id="date" title="Return to today"></button><button id="next" aria-label="Next period">›</button></div>
+<svg id="flow" viewBox="0 0 350 385" role="img" aria-label="Live power flow">
+<path stroke="#929292" stroke-width="2" d="M175 82V301M61 194H289"/>
+<circle cx="175" cy="194" r="7" fill="#aaa"/>
+<g id="dots"></g>
+<g class="node" id="solar" transform="translate(175 82)">
+<text y="-61">Solar</text><text class="value" y="-41" id="pv"></text>
+<circle r="32"/><path d="M-7 -2a7 7 0 0 1 14 0M0 -16v3m-12 1 2 2m22-2-2 2M-16-3h3m26 0h3M-10 2h20l4 13h-28zM-12 8h24M-3 2l-2 13M3 2l2 13"/>
+</g>
+<g class="node" id="store" transform="translate(61 194)">
+<text class="value" y="-83" id="battery"></text><text class="value" y="-63" id="soc"></text><text y="-43" id="batteryLabel">Battery</text>
+<circle r="32"/><path d="M-16 0a16 16 0 0 1 30-7M14-14v8H6M16 0a16 16 0 0 1-30 7M-14 14V6h8M2-10-6 2h5v8L7-2H2z"/>
+</g>
+<g class="node" id="house" transform="translate(289 194)">
+<text class="value" y="-63" id="home"></text><text y="-43">Home</text>
+<circle r="32"/><path d="M-14 -1 0-14 14-1V12a2 2 0 0 1-2 2h-24a2 2 0 0 1-2-2zM0 14V4"/>
+</g>
+<g class="node" id="network" transform="translate(175 301)">
+<circle r="32"/><path d="M-11 16-2-16h4l9 32M-9-10H9M-12-5h24M-6 0l14 10-19 6M6 0-8 10l19 6"/>
+<text y="54" id="gridLabel">Grid</text><text class="value" y="75" id="grid"></text>
+</g>
+</svg>
+<div class="line" id="ratios"><section><span>Self-consumption</span><strong id="self">—</strong></section><section><span>Self-sufficiency</span><strong id="independent">—</strong></section></div>
+<div id="notice"></div><div id="charts"></div>
 </main>
 <script>
-const el=id=>document.getElementById(id);
-function render(d,state){
- el('status').textContent=state;
- el('status').className=state==='Live'?'live':'';
- for(const key of ['pv','home','grid','battery'])el(key).textContent=Number.isFinite(d[key])?Math.abs(d[key]).toFixed(2):'—';
- for(const key of ['self','independent']){
- el(key).textContent=Number.isFinite(d[key])?Math.round(d[key])+'%':'—';
- el('m'+key).value=d[key]||0;
+const el=id=>document.getElementById(id), num=Number.isFinite, green='#8dff6e',orange='#ff8138',blue='#16abff',pink='#ff0756';
+const roles={pv:['Production','#56ce13'],home:['Consumption',orange],grid:['Grid',pink],battery:['Storage',blue],soc:['Battery level',blue]};
+const periods=['power','day','week','month','year'];
+let period='power',anchor=new Date(),start,end,rows=[],seq=0,local=[],lastDay='',loading;
+const fmt=(n,d=1)=>n.toLocaleString(undefined,{maximumFractionDigits:d});
+function unit(n,energy=false){
+ if(!num(n))return '—';
+ return (Math.abs(n)<1?fmt(n*1000,0)+' W':fmt(n,2)+' kW')+(energy?'h':'')
+}
+function range(date,step=0){
+ const a=new Date(date);a.setHours(0,0,0,0);
+ if(period==='week')a.setDate(a.getDate()-(a.getDay()+6)%7);
+ if(period==='month')a.setDate(1);
+ if(period==='year')a.setMonth(0,1);
+ function advance(d,n){
+ const b=new Date(d);
+ if(period==='year')b.setFullYear(b.getFullYear()+n);
+ else if(period==='month')b.setMonth(b.getMonth()+n);
+ else b.setDate(b.getDate()+n*(period==='week'?7:1));
+ return b
  }
- el('direction').textContent=d.grid>0?'Import':d.grid<0?'Export':'Grid';
- el('charge').textContent=d.battery>0?'Charging':d.battery<0?'Discharging':'Battery';
- el('level').textContent=Number.isFinite(d.soc)?Math.round(d.soc)+'%':'';
- el('wire').textContent=d.grid>0?'→':d.grid<0?'←':'';
- el('sun').textContent=d.pv>0?'↓':'';
- el('cell').textContent=d.battery>0?'↓':d.battery<0?'↑':'';
+ const from=advance(a,step);return [from,advance(from,1)]
+}
+function current(){return Date.now()>=start&&Date.now()<end}
+function showLive(){return period==='power'&&current()}
+for(const key of periods){
+ const b=document.createElement('button');b.textContent=key[0].toUpperCase()+key.slice(1);
+ b.onclick=()=>{period=key;load()};el('tabs').append(b)
+}
+el('date').onclick=()=>{anchor=new Date();load()};
+for(const [id,n] of [['prev',-1],['next',1]])el(id).onclick=()=>{anchor=range(anchor,n)[0];load()};
+const flows={pv:['solar',175,114,175,194],battery:['store',175,194,93,194],home:['house',175,194,257,194],grid:['network',175,269,175,194]};
+for(const [key,[id,x,y,u,v]] of Object.entries(flows)){
+ el(id).onclick=()=>el('chart-'+key)?.scrollIntoView({behavior:'smooth'});
+ const dot=document.createElementNS('http://www.w3.org/2000/svg','circle');
+ dot.id='dot-'+key;dot.setAttribute('r','4.5');dot.setAttribute('cx',x);dot.setAttribute('cy',y);dot.classList.add('dot');
+ el('dots').append(dot);
+ dot.animate?.([{transform:'translate(0,0)'},{transform:'translate('+(u-x)+'px,'+(v-y)+'px)'}],{duration:1850,iterations:Infinity})
+}
+function render(d,status){
+ el('status').textContent=status;el('status').className=status==='Live'?'live':'';
+ for(const [key,[id]] of Object.entries(flows)){
+ const n=d[key],active=num(n)&&Math.abs(n)>=.0005;
+ const color=key==='pv'||key==='grid'&&n<0?green:key==='home'?orange:key==='battery'?blue:pink;
+ el(id).style.color=active?color:'#858585';el(key).textContent=unit(Math.abs(n));
+ const dot=el('dot-'+key);dot.style.display=active&&showLive()?'block':'none';dot.setAttribute('fill',color);
+ const motion=dot.getAnimations?.()[0];
+ if(motion){
+ motion.effect.updateTiming({direction:n<0?'reverse':'normal'});
+ if(active&&showLive())motion.play();else motion.pause()
+ }
+ }
+ el('gridLabel').textContent=d.grid>0?'Grid import':d.grid<0?'Grid export':'Grid';
+ el('batteryLabel').textContent=d.battery>0?'Charging':d.battery<0?'Discharging':'Battery';
+ for(const k of ['self','independent','soc'])el(k).textContent=num(d[k])?fmt(d[k],0)+'%':'—';
+}
+function buckets(series){
+ const power=period==='power',groups=new Map();
+ for(const [role,sets] of Object.entries(series)){
+ for(const [index,set] of sets.entries()){
+ for(const p of set||[]){
+ const t=power?Math.floor(p.t/900)*900000:p.t*1000;
+ if(!groups.has(t))groups.set(t,{t});
+ const row=groups.get(t);(row[role]??={})[index]=p
+ }
+ }
+ }
+ const list=[];
+ for(const raw of groups.values()){
+ const row={t:raw.t};
+ for(const k of Object.keys(roles)){
+ if(!raw[k]||Object.keys(raw[k]).length!==series[k].length)continue;
+ const values=Object.values(raw[k]);
+ row[k]=values.reduce((sum,p)=>sum+p.v,0);
+ if(k==='grid'||k==='battery'){
+ row[k+'Neg']=values.reduce((sum,p)=>sum+(p.n||0),0);
+ if(!power)row[k]-=row[k+'Neg']
+ }
+ }
+ if(!num(row.home)&&num(row.grid)&&num(row.pv)&&(!series.battery||num(row.battery)))row.home=Math.max(0,row.grid+row.pv+(row.battery||0));
+ list.push(row)
+ }
+ return list.sort((a,b)=>a.t-b.t)
+}
+// Allocate instantaneous power to the load first. Historical counters
+// cannot establish the exact source mix within each hour or day.
+function split(d,key){
+ if(!num(d.home)||!num(d.pv)||!num(d.grid)||(!num(d.battery)&&num(d.soc)))return null;
+ const solar=Math.max(0,Math.min(d.home,d.pv));
+ const battery=d.battery||0;
+ if(key==='home'){
+ const discharge=Math.max(0,Math.min(battery,d.home-solar));
+ return [solar,discharge,Math.max(0,d.home-solar-discharge)]
+ }
+ const charging=Math.max(0,Math.min(-battery,d.pv-solar));
+ return [solar,charging,Math.max(0,d.pv-solar-charging)]
+}
+function graph(canvas,key,data,stack){
+ const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;
+ canvas.width=w*2;canvas.height=h*2;
+ const c=canvas.getContext('2d');c.scale(2,2);
+ const power=period==='power',xs=data.filter(d=>num(d[key]));
+ const left=4,right=w-44,top=10,bottom=h-23;
+ const x=t=>left+(right-left)*(t-start)/(end-start);
+ const values=xs.map(d=>d[key]),scale=key!=='soc'&&Math.max(...values.map(Math.abs))<1?1000:1;
+ const low=Math.min(0,...values),high=key==='soc'?100:Math.max(low<0?0:.001,...values);
+ const y=v=>bottom-(v-low)/(high-low)*(bottom-top);
+ c.font='11px system-ui';c.fillStyle='#bababa';c.strokeStyle='#4a4a4a';c.lineWidth=.8;
+ function line(a,b,u,v){c.beginPath();c.moveTo(a,b);c.lineTo(u,v);c.stroke()}
+ for(let i=0;i<=4;i++){
+ const v=low+(high-low)*i/4;
+ line(left,y(v),right,y(v));c.fillText(fmt(v*scale,scale===1000?0:2),right+4,y(v)+3)
+ }
+ const ticks=period==='week'?7:4;
+ for(let i=0;i<ticks;i++){
+ const t=+start+(end-start)*i/ticks,d=new Date(t);
+ line(x(t),top,x(t),bottom);
+ c.fillText(power||period==='day'?d.toTimeString().slice(0,5):d.toLocaleDateString('en',{[period==='year'?'month':period==='week'?'weekday':'day']:period==='month'?'numeric':'short'}),x(t),h-5)
+ }
+ c.fillText(key==='soc'?'%':(scale===1?'kW':'W')+(power?'':'h'),right+4,h-5);
+ c.strokeStyle='#ccc';line(left,y(0),right,y(0));
+ const color=roles[key][1];
+ const fill=c.createLinearGradient(0,y(0)-1,0,y(0)+1);fill.addColorStop(0,color);fill.addColorStop(1,key==='grid'?'#ff9b00':color);
+ c.fillStyle=fill;c.strokeStyle=fill;c.lineWidth=2;
+ let prev;
+ for(const d of xs){
+ const a=x(d.t),b=y(d[key]);
+ if(stack&&prev&&d.t-prev.t<=1800000){
+ const left=split(prev,key),right=split(d,key);
+ let l=0,r=0;
+ for(let j=0;j<3;j++){
+ c.fillStyle=stack[j];c.globalAlpha=.88;
+ c.beginPath();c.moveTo(x(prev.t),y(l));c.lineTo(a,y(r));
+ l+=left[j];r+=right[j];c.lineTo(a,y(r));c.lineTo(x(prev.t),y(l));c.fill()
+ }
+ c.globalAlpha=1;prev=d;continue
+ }
+ if(!power){
+ const width=(right-left)/({day:24,week:7,month:31,year:12}[period]);
+ c.fillRect(a+1,y(0),Math.max(1,width-2),b-y(0))
+ }else if(prev&&d.t-prev.t<=1800000){
+ const u=x(prev.t),v=y(prev[key]);c.globalAlpha=.72;
+ c.beginPath();c.moveTo(u,y(0));c.lineTo(u,v);c.lineTo(a,b);c.lineTo(a,y(0));c.fill();
+ c.globalAlpha=1;line(u,v,a,b)
+ }else{c.beginPath();c.arc(a,b,2.4,0,Math.PI*2);c.fill()}
+ prev=d
+ }
+}
+function draw(){
+ const power=period==='power',data=rows.slice();
+ if(showLive())data.push(...local.filter(d=>d.t>(rows.at(-1)?.t??0)&&d.t>=start));
+ const target=el('charts');
+ for(const [key,[label,color]] of Object.entries(roles)){
+ const points=data.filter(d=>num(d[key]));
+ const id='chart-'+key;
+ if(!points.length){el(id)?.remove();continue}
+ let card=el(id);
+ if(!card){
+ card=document.createElement('article');card.id=id;
+ card.innerHTML='<button><span></span><b></b></button><canvas></canvas><div class="legend"></div>';
+ card.querySelector('span').textContent=label;
+ card.querySelector('button').onclick=()=>{card.classList.toggle('zoom');draw()};
+ target.append(card)
+ }
+ const sum=points.reduce((s,d)=>s+d[key],0);
+ const value=power?points.at(-1)[key]:sum;
+ card.querySelector('b').textContent=key==='soc'?fmt(value,0)+'%':unit(value,!power);
+ const stack=power&&(key==='pv'||key==='home')&&points.every(d=>split(d,key))?['#54c915',blue,key==='pv'?'#ff9b00':pink]:null;
+ const legend=card.querySelector('.legend');legend.replaceChildren();
+ function tag(col,text){const span=document.createElement('span'),i=document.createElement('i');i.style.background=col;span.append(i,text);legend.append(span)}
+ if(key==='grid'||key==='battery'){
+ const neg=points.reduce((n,d)=>n+(d[key+'Neg']||0),0);
+ tag(color,(key==='grid'?'Import':'Discharge')+(power?' (+)':' '+unit(sum+neg,true)));
+ tag(key==='grid'?'#ff9b00':blue,(key==='grid'?'Export':'Charge')+(power?' (−)':' '+unit(neg,true)));
+ }else if(stack){
+ const parts=split(points.at(-1),key);
+ ['Self-use',key==='pv'?'Charging':'Battery',key==='pv'?'Export':'Import'].forEach((name,i)=>tag(stack[i],name+' '+unit(parts[i])));
+ }else tag(color,label);
+ graph(card.querySelector('canvas'),key,data,stack)
+ }
+}
+async function load(){
+ loading?.abort();loading=new AbortController();
+ const request=++seq;[start,end]=range(anchor);
+ Array.from(el('tabs').children).forEach((b,i)=>b.setAttribute('aria-pressed',periods[i]===period));
+ const opts={year:'numeric',month:'short'};if(period==='year')delete opts.month;
+ if(['day','power','week'].includes(period))opts.day='numeric';
+ el('date').textContent=start.toLocaleDateString('en-GB',opts)+(period==='week'?' – '+new Date(end-1).toLocaleDateString('en-GB',{day:'numeric',month:'short'}):'');
+ el('next').disabled=current();el('ratios').hidden=!showLive();
+ el('flow').style.display=showLive()?'block':'none';
+ rows=[];el('charts').replaceChildren();el('notice').textContent='Loading history…';draw();
+ try{
+ const response=await fetch(location.pathname+'/history?period='+period+'&from='+(start/1000)+'&until='+(end/1000),{signal:loading.signal});
+ if(!response.ok)throw Error();
+ const series=await response.json();if(request!==seq)return;
+ rows=buckets(series);el('notice').textContent=rows.length?'':showLive()?'Live samples only · no recorded history':'No recorded data for this period';
+ }catch{if(request!==seq)return;el('notice').textContent='History unavailable'}
+ draw()
 }
 async function refresh(){
  if(!document.hidden){
@@ -52,11 +256,16 @@ async function refresh(){
  const response=await fetch(location.pathname+'/values',{cache:'no-store'});
  if(!response.ok)throw Error();
  const d=await response.json();
- render(d,Object.keys(d).length?'Live':'Waiting for data');
- }catch{render({},'Offline')}
+ if(lastDay&&lastDay!==new Date().toDateString()){local=[];anchor=new Date();load()}
+ lastDay=new Date().toDateString();render(d,Object.keys(d).length?'Live':'Waiting');
+ const sample={...d,t:Date.now()};if(num(d.battery))sample.battery=-d.battery;
+ if(local.length&&sample.t-local.at(-1).t<30000)local[local.length-1]={...sample,t:local.at(-1).t};
+ else local.push(sample);
+ if(showLive())draw()
+ }catch(err){console.warn(err.message);render({},'Offline')}
  }
  setTimeout(refresh,3000)
 }
-refresh();
+window.onresize=draw;load();refresh();
 </script>
 </html>

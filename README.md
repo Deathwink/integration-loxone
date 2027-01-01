@@ -1,95 +1,110 @@
 # Loxone for Remote 2/3
 
-This experimental driver runs directly on the remote in **Managed Tablet** mode. It requires no Home Assistant instance or intermediary service. Loxone documents support for [Android tablets and iPads](https://www.loxone.com/enen/kb/managed-tablet/). The driver identifies itself as Remote Two running Linux. Compatibility depends on your Miniserver and remote firmware.
+Control your Loxone home from an Unfolded Circle Remote Two or Remote 3. The integration runs directly on the remote and connects to your Miniserver over the local network as a **Managed Tablet**. No Home Assistant instance, computer or additional server is required.
 
-## Media player display in 0.2.10
+**[Download loxone.tar.gz](https://github.com/Deathwink/integration-loxone/releases/latest/download/loxone.tar.gz)** · [Installation](#installation) · [Release notes](https://github.com/Deathwink/integration-loxone/releases) · [Report an issue](https://github.com/Deathwink/integration-loxone/issues)
 
-When a zone has no cover URL, the driver supplies a playback guide as artwork. The left and right symbols indicate previous and next. The middle symbol shows pause during playback and play otherwise. The remote handles taps on the artwork. The guide adds no separate entities or touch targets. If you have an older saved player, refresh the entity selection after updating.
+## What you can control
 
-The zone name fills in for a missing track title. Playback status and volume fill in for a missing artist. Track metadata and valid HTTP(S) artwork take priority when available.
-
-## New in 0.2.9
-
-The driver identifies blocks in the managed tablet’s LoxAPP3 catalog. Reopen entity selection after updating. Room, device and scene names retain their original language. A block must be visible to the tablet user and unlocked. No additional service or battery API key is needed for these features.
-
-### Media Player
-
-AudioZoneV2, AudioZone, MediaClient and AudioPlayerGroup appear as speakers. Use play/pause, previous, next and volume controls. External pulse volume uses up/down only. On zones with absolute volume feedback, mute sets the volume to zero and unmute restores the level saved by the driver during the current session. If the level is unknown, adjust the volume directly.
-
-Track title, artist, album, absolute HTTP(S) artwork URLs and named zone favorites depend on the states supplied by the Miniserver. Many AudioZoneV2 blocks expose only basic playback and volume. The driver does not contact a separate music service or emulate a stop command.
-
-### Climate
-
-IRoomController, IRoomControllerV2 and IRoomControllerV2021 with a measured temperature and a target or operating mode appear as thermostats. Measurement-only blocks remain sensors. Existing temperature assignments continue to receive readings.
-
-The driver requests a temporary Comfort adjustment in automatic mode and sets the manual target in manual mode. Loxone controls the effective temperature and when the temporary adjustment expires. Heat and Cool restrict the operating mode while preserving manual or automatic operation. Auto returns to automatic heating and cooling. The driver does not map Off to building protection. The default control range is 10–30 °C or 50–86 °F. A combined mode and temperature request sends two commands in sequence.
-
-### Energy flow
-
-Look for your monitor under **Web View** on a remote that advertises support (firmware 2.14.0 or later). Open its tile full screen or add it as an activity widget. On older firmware use the individual **Sensor** entities. The driver embeds the page and serves read-only data on its assigned loopback port. While visible, the page refreshes every three seconds from the existing Miniserver session. It needs no external web server.
-
-The driver reads EFM, EnergyManager2 and EnergyFlowMonitor blocks. If no monitor is visible, it tries to identify Meter controls by type and name. Top-level nodes take precedence over aggregate states. Power is normalized to kW and assumed to be kW if the format is absent. Positive grid power means import. Positive battery power means charging. A measured load takes priority over the estimate from production plus grid import minus battery charging, using signed values. Self-consumption and self-sufficiency are instantaneous estimates. A dash means no usable reading is available.
-
-Implementation references include [loxli](https://github.com/discostu105/loxli/tree/420e91e), the [Loxone structure file](https://www.loxone.com/enen/wp-content/uploads/sites/3/2026/04/1700_Structure-File.pdf) and the [Unfolded Circle Web View specification](https://github.com/unfoldedcircle/core-api/blob/main/doc/entities/entity_webview.md).
-
-## First-time setup
-
-1. In Loxone Config, create **a new dedicated tablet** under Managed Tablets. Give it a name such as Living Room Remote Two. Grant the generated user only the permissions needed for the rooms and controls you want to use.
-2. Generate a one-time setup file and save the project to the Miniserver. Avoid using an existing tablet’s file. Pairing can replace the selected device’s registration.
-3. In the remote’s Web Configurator, open **Integrations → Add new → Install custom**. Upload [loxone.tar.gz](https://github.com/Deathwink/integration-loxone/releases/latest/download/loxone.tar.gz) without extracting it. If you have driver version 0.1.0, use **Update existing driver** where available (firmware 2.9.3 or later), then reconfigure. The driver ignores legacy credentials and leaves the old file in place.
-4. Start Loxone setup. Open the file locally in a text editor and paste **the entire JSON document** into the protected field. For a QR code, use a local scanner and paste the decoded JSON text. Avoid online decoders. The field cannot accept an image, a file path or a numeric PIN.
-5. For the first test, leave the Remote API key blank. Once connected, select your entities. Try controlling a light from both the remote and the Loxone app. Check that entity states return after standby.
-6. To report battery level and power status, create a Remote Core API key and paste it into the optional field. The key grants administrative privileges. The driver uses it only on localhost to read `/api/system/power/battery`. To change the key after pairing, reconfigure with the JSON field blank. Leave both fields blank to disable battery reporting.
-
-## Updating the driver
-
-Use **Update existing driver** with [loxone.tar.gz](https://github.com/Deathwink/integration-loxone/releases/latest/download/loxone.tar.gz), then reopen the entity selection screen. Your existing pairing remains valid. When upgrading from a version before 0.2.7, add and test the new lights before removing the old buttons from your pages. The driver still accepts the old button commands. The remote may retain the name and type of a previously imported entity.
-
-## Entity catalog introduced in 0.2.7
-
-The catalog sorts entities by room, type, device class and name. The driver checks the Loxone display format, unit, name, icon and category to classify sensors. Temperature and humidity are separate measurements. A percentage alone stays generic. For temperatures, the driver interprets a bare degree symbol as °C unless another unit is specified.
-
-Each lighting circuit has one light entity. Dimmers expose brightness. ColorPicker controls depend on `pickerType`. The white temperature range defaults to 6500–2700 K. Each lighting controller has one scene selector. When `moodList` is unavailable, the selector offers **Previous scene**, **Next scene** and **Turn off**. It displays the current scene only when exactly one recognized scene is active.
-
-Discovery includes subcontrols and uses the parent room when a subcontrol has no room of its own. A malformed control does not prevent other controls from loading. Supported blocks include LightController, LightControllerV2, CentralLightController, CentralJalousie, PresenceDetector and MotionSensor. IRoomController and IRoomControllerV2 expose the current temperature as a read-only measurement.
-
-The reference for commands, text states and sensor formats is [loxli at revision 420e91e](https://github.com/discostu105/loxli/tree/420e91e). The driver runs independently.
-
-### Missing rooms or entities
-
-In **Settings → Development → Logs**, find the line beginning with `Loxone catalog:`. It shows counts without names or credentials.
-
-| Field | Meaning |
+| Feature | On the remote |
 | --- | --- |
-| `rooms` | Rooms declared by the Miniserver |
-| `control_rooms` | Rooms with controls received by the driver |
-| `exported_rooms` | Rooms with published entities |
-| `skipped` | Counts by reason for excluding controls |
+| Lights and scenes | Switch or dim each circuit from one tile. Adjust color and white temperature on compatible lights. Pick a scene by name. |
+| Blinds and shutters | Open, close, stop or set the position. |
+| Climate | Read the room temperature, adjust the target and select automatic, heating or cooling mode where supported. |
+| Audio | Control playback and volume by zone. Browse favorites, the queue and local music on compatible audio servers. |
+| Sensors | Check temperature, humidity, motion, presence, door and window states, battery levels and electrical measurements. |
+| Switches and buttons | Toggle switches and trigger Loxone pushbuttons from a page or activity. |
+| Energy | Follow solar production, home consumption, grid exchange and battery storage in a live dashboard or as individual sensors. |
 
-If `control_rooms` is 1, check the tablet user’s permissions for the other rooms and controls in Loxone Config. Save changes to the Miniserver and reconnect the driver to refresh the catalog.
+The driver discovers controls and subcontrols automatically, groups them by room and keeps the names you set in Loxone. It skips locked and secured controls. The tablet user’s permissions determine which rooms and blocks the Miniserver shares.
 
-## Optional battery API key on macOS
+## Energy dashboard
 
-Open [create-api-key.command](create-api-key.command) on your Mac. Enter the private IPv4 address of the **Remote Two**, then enter your Web Configurator PIN at the password prompt. Use a trusted network because the script connects to the remote over HTTP.
+<p align="center">
+  <img src="docs/screenshots/energy-flow.png" width="31%" alt="Live power flow between solar panels, home, battery and grid">
+  <img src="docs/screenshots/power-charts.png" width="31%" alt="Daily solar production and household consumption by source">
+  <img src="docs/screenshots/grid-storage.png" width="31%" alt="Grid import and export, battery charge, discharge and level">
+</p>
 
-The script creates an administrative key named **Loxone Remote Two** and copies it to the clipboard. The key is available only at creation time. Approve the request on the remote if prompted. Paste the key into the battery API key field, then copy something else to clear it from the clipboard. If a key with that name already exists, revoke the old key before creating a replacement. Keep your PIN, API key and pairing file private.
+*Screenshots of the built-in dashboard at 420 × 720 with simulated meter readings.*
 
-## What the driver synchronizes
+Open **Web View** on a remote with [Web View support](https://github.com/unfoldedcircle/core-api/blob/main/doc/entities/entity_webview.md) (firmware 2.14.0 or later). Add the monitor to a profile page for full-screen viewing or use it as an activity widget. Individual energy sensors also work without Web View.
 
-- The driver restores the saved pairing, opens a local WebSocket connection and receives binary entity updates. It closes the session during standby and reconnects on wake. The device may appear offline during standby.
-- The driver reports its version and reports user interaction after successful commands. With a Core API key, it also reports power status and battery level on connection and every minute. It cannot observe every screen tap and does not control screen brightness.
-- Additional supported controls include Switch, Dimmer, EIBDimmer, Jalousie (including position), Pushbutton, InfoOnlyAnalog and InfoOnlyDigital. The driver skips secured or locked controls. Entities may appear unavailable until the first value arrives.
+- **Power** refreshes every three seconds while visible. Tap a node to jump to its chart.
+- **Day, Week, Month and Year** show recorded energy. Use the arrows to change periods, tap the date to return to the current period and tap a chart heading to expand it.
+- **History** requires accessible Statistics V2 groups on the linked meters. Without them, the power view can still plot live samples while the page is open.
+
+The driver recognizes `EFM`, `EnergyManager2` and `EnergyFlowMonitor`. If no monitor is visible, it tries to identify individual meters by name and type. The dashboard estimates the energy mix from simultaneous readings. Positive grid power means import. Positive battery power means discharge in the chart and charge in the native storage sensor.
+
+## Installation
+
+You need a remote with **Install custom** in the Web Configurator, a Miniserver on the same trusted LAN and access to Loxone Config.
+
+> [!IMPORTANT]
+> This is an experimental integration. Loxone documents [Managed Tablets](https://www.loxone.com/enen/kb/managed-tablet/) for Android and iPadOS. Create a dedicated tablet for the remote. Reusing an existing tablet’s setup file can replace its pairing.
+
+1. In **Loxone Config → Managed Tablets**, create a tablet for the remote. Give its user access to the rooms and controls you want.
+2. Generate a one-time setup file and save the project to the Miniserver.
+3. Download [loxone.tar.gz](https://github.com/Deathwink/integration-loxone/releases/latest/download/loxone.tar.gz). Leave the archive intact.
+4. In the remote’s Web Configurator, open **Integrations → Add new → Install custom** and upload the archive.
+5. Start Loxone setup. Open the setup file locally and paste **the entire JSON document** into the protected field. If you have a QR code, use a local scanner and paste the decoded JSON. Leave the optional Remote API key blank for the first connection.
+6. Select the entities you want. Try a light from the remote and the Loxone app to check that changes appear on both.
+
+### Updating
+
+Choose **Update existing driver** and upload the latest package. Reopen entity selection to discover additional controls. Your saved pairing remains valid. If an imported entity still shows its old features, refresh its configuration before removing it from any activities.
+
+## Using the integration
+
+### Audio and artwork
+
+Open **Browse** on a compatible zone to select a favorite, queue item or local library track. The driver discovers the audio server and player ID from the Miniserver. It checks subscribed zones for track details and cover art every ten seconds while connected.
+
+Audio browsing is experimental. The remote must be able to reach the audio server on the LAN, and the server must accept the requested HTTP operations. The driver sends no tablet credentials to the audio server. Without a linked server, favorites may still be available through the Miniserver. Browsing individual streaming service catalogs is unsupported.
+
+<img src="docs/screenshots/playback-guide.png" width="160" alt="Fallback artwork showing previous, play and next touch areas">
+
+When artwork is missing, the playback guide marks the remote’s touch areas. Tap left for previous, center for play or pause and right for next. On zones with absolute volume feedback, unmute restores the volume saved during the current session.
+
+### Climate and sensors
+
+Room controllers with a measured temperature and a target or operating mode appear as thermostats. Measurement-only controls remain sensors. Temperatures are rounded to one decimal place. The remote chooses the decimal separator and whether to show trailing zeros.
+
+In automatic mode, a target change requests a temporary Comfort adjustment. Loxone determines when it expires. In manual mode, the driver sets the manual target. **Heat** and **Cool** preserve the automatic or manual setting. **Auto** returns to automatic heating and cooling.
+
+### Optional battery reporting
+
+The remote can report battery level and power status to Loxone on connection and every minute. This requires an administrative Remote Core API key. Other features work without it.
+
+On macOS, download [create-api-key.command](https://github.com/Deathwink/integration-loxone/blob/main/create-api-key.command) and run it on a trusted LAN. Enter the remote’s private IPv4 address and your Web Configurator PIN when prompted. The script uses HTTP and copies the new key to your clipboard. Approve the request on the remote if prompted.
+
+Reconfigure the integration with the setup JSON blank and paste the key into the optional field. Clear the clipboard afterward. To disable reporting, reconfigure with both fields blank. Revoke unused keys on the remote.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Rooms or devices are missing | Check the tablet user’s permissions. Save changes to the Miniserver and reconnect. In **Settings → Development → Logs**, look for `Loxone catalog:` to see room counts and reasons for skipped controls. |
+| Pairing succeeded but discovery failed | Retry with the JSON field blank to reuse the saved pairing. If no credentials were saved and the code was used, generate a new file and save the project again. |
+| The tablet appears offline in standby | The driver closes its WebSocket in standby and reconnects on wake. Some entities remain unavailable until their first reading arrives. |
+| Browse or artwork is missing | Refresh entity selection and check that the audio server is reachable from the remote. Some zones provide only playback and volume. |
+| The energy history is empty | Check that the meters linked to the monitor record Statistics V2 data for the selected period. |
 
 ## Network and credentials
 
-Use a trusted local network and setup files from a verified source. The driver uses `localUrl`, ignores `remoteUrl` and accepts private, link-local or loopback addresses. HTTPS and WSS require a trusted certificate. If the URL omits the scheme, the driver uses HTTP and WS. In that case, login encryption covers only part of the traffic and the pairing response may contain plaintext credentials. The driver checks the Miniserver public key against the key recorded on the first connection.
+Use a trusted local network. The driver uses `localUrl` and ignores `remoteUrl`. HTTPS and WSS require a trusted certificate. Without a URL scheme the driver uses HTTP and WS, which can expose pairing credentials in transit. If the saved Miniserver public key changes, verify the device before pairing again.
 
-The driver stores the credentials returned by the Miniserver and the optional Core API key in plaintext in `$UC_CONFIG_HOME/tablet.json` with file permissions `0600`. It discards the one-time setup JSON. Keep the saved file, tokens and pairing code private. The integration WebSocket is internal and unauthenticated. Keep it off the network.
+The driver stores returned credentials and the optional Core API key in plaintext in `$UC_CONFIG_HOME/tablet.json` with permissions `0600`. It discards the original setup JSON. Keep the integration WebSocket private. Never include setup files, tokens, PINs or unredacted debug logs in an issue.
 
-If pairing succeeds but entity discovery fails, retry with the JSON field blank to reuse the saved credentials. If the code has already been used and there are no local credentials, generate a new code and save the project again in Loxone Config. If the public key changes, verify the Miniserver’s identity before proceeding. To revoke access, manage the tablet in Loxone Config and revoke any associated API key on the remote.
+## Development
 
-## Development and verification
+With Go 1.22 or later, Make and tar installed, run the following from the repository root.
 
-You need Go 1.22 or later, Make and tar. Run `make test` and `make package`. The archive contains `driver.json`, a statically linked Linux ARM64 executable and the licenses.
+```sh
+make test
+make package
+```
 
-Localhost tests simulate both devices, including pairing messages and binary states. The simulator reads encrypted requests using test keys and checks commands against an independently calculated reference value. These tests cannot guarantee that a physical Miniserver will accept the login, pairing command or Linux platform. The driver does not automatically renew expired tokens.
+The tests use simulated devices on localhost. The build produces `dist/loxone.tar.gz` with the Linux ARM64 executable, driver metadata and licenses.
+
+Protocol references include the [Loxone structure file](https://www.loxone.com/enen/wp-content/uploads/sites/3/2026/04/1700_Structure-File.pdf), [loxli](https://github.com/discostu105/loxli/tree/420e91e), [AudioServer operations](https://github.com/mr-manuel/Loxone_api_documentation/blob/main/openapi.yaml) and [Unfolded Circle Core API](https://github.com/unfoldedcircle/core-api).

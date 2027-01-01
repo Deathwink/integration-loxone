@@ -14,6 +14,7 @@ import (
 
 type M = map[string]any
 type Control struct {
+	StatisticV2                                    json.RawMessage
 	Name, Type, Room, UUIDAction, Cat, DefaultIcon string
 	Details                                        json.RawMessage
 	IsSecured, IsLocked                            bool
@@ -21,6 +22,7 @@ type Control struct {
 	SubControls                                    map[string]json.RawMessage
 }
 type Entity struct {
+	zone                                            audioZone
 	refs                                            map[string]string
 	modern, pulseVolume                             bool
 	flow                                            *monitor
@@ -58,13 +60,16 @@ func roomKey(id string) string { return strings.ToLower(strings.ReplaceAll(id, "
 
 func discover(b []byte) (Catalog, error) {
 	var data struct {
-		Rooms    map[string]json.RawMessage
-		Controls map[string]json.RawMessage
-		Cats     map[string]struct{ Name string }
+		MediaServer json.RawMessage
+		Rooms       map[string]json.RawMessage
+		Controls    map[string]json.RawMessage
+		Cats        map[string]struct{ Name string }
 	}
 	if json.Unmarshal(b, &data) != nil || data.Controls == nil {
 		return nil, errors.New("invalid structure")
 	}
+	var servers map[string]audioServer
+	json.Unmarshal(data.MediaServer, &servers)
 	rooms := map[string]string{}
 	for key, raw := range data.Rooms {
 		var r struct{ Name, UUID string }
@@ -182,6 +187,7 @@ func discover(b []byte) (Catalog, error) {
 				skipped["no_audio_output"]++
 				return
 			}
+			e.configureAudio(v, servers)
 		case "EFM", "EnergyManager2", "EnergyFlowMonitor":
 			hasMonitor = true
 			publishMonitor(e, newMonitor(v, meters), room, put)

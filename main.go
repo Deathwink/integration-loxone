@@ -29,12 +29,14 @@ type Message struct {
 	Supported []string `json:"-"`
 	ID        int
 	Data      struct {
-		Setup  Setup    `json:"setup_data"`
-		IDs    []string `json:"entity_ids"`
-		ID     string   `json:"entity_id"`
-		Cmd    string   `json:"cmd_id"`
-		Params M
-		Filter map[string]string
+		MediaID string `json:"media_id"`
+		Paging  paging
+		Setup   Setup    `json:"setup_data"`
+		IDs     []string `json:"entity_ids"`
+		ID      string   `json:"entity_id"`
+		Cmd     string   `json:"cmd_id"`
+		Params  M
+		Filter  map[string]string
 	} `json:"msg_data"`
 }
 
@@ -139,6 +141,7 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 	var catalog Catalog
 	var link *session
 	var dirty, disconnected <-chan struct{}
+	var history <-chan historyRequest
 	subs := map[string]bool{}
 	cache := map[string]M{}
 	active := true
@@ -151,6 +154,7 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 		}
 		link = nil
 		dirty = nil
+		history = nil
 		disconnected = nil
 		cache = map[string]M{}
 	}
@@ -163,6 +167,9 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 			e, ok := catalog.resolve(id)
 			if !ok || e.Kind == "webview" && !slices.Contains(supported, "webview") {
 				continue
+			}
+			if e.Kind == "media_player" {
+				link.refreshAudio(ctx, e, time.Now())
 			}
 			v := M{"entity_id": id, "entity_type": e.Kind, "attributes": link.attributes(e)}
 			if !reflect.DeepEqual(cache[id], v) {
@@ -220,6 +227,8 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 		if _, err = current.call(work, "jdev/sps/enablebinstatusupdate"); err != nil {
 			return fmt.Errorf("State updates: %w", err)
 		}
+		current.history = make(chan historyRequest)
+		history = current.history
 		link = current
 		dirty = link.dirty
 		disconnected = link.done
@@ -251,6 +260,12 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 		select {
 		case <-ctx.Done():
 			return
+		case req := <-history:
+			// Serialize statistics with commands and the Miniserver heartbeat.
+			if req.link == link && req.ctx.Err() == nil {
+				data, _ := link.request(ctx, req.command)
+				req.reply <- data
+			}
 		case <-dirty:
 			syncStates()
 		case <-disconnected:
@@ -273,6 +288,11 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 			}
 			if link == nil {
 				continue
+			}
+			for id := range subs {
+				if e := catalog[id]; e.Kind == "media_player" {
+					link.refreshAudio(ctx, e, now)
+				}
 			}
 			if !interaction.IsZero() && now.Sub(interaction) > 10*time.Second {
 				link.report(ctx, "userinteraction/0")
@@ -477,6 +497,22 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 				}
 				resp(m.ID, "entity_states", 200, states)
 				syncStates()
+			case "browse_media":
+				e := catalog[d.ID]
+				if link == nil {
+					result(503)
+					continue
+				}
+				if !slices.Contains(e.Features, "browse_media") {
+					result(404)
+					continue
+				}
+				page, code := link.browse(ctx, e, d.MediaID, d.Paging)
+				if code != 200 {
+					result(code)
+				} else {
+					resp(m.ID, "media_browse", 200, page)
+				}
 			case "entity_command":
 				e, ok := catalog.resolve(d.ID)
 				if !ok {
@@ -485,6 +521,21 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 				}
 				if !active || link == nil {
 					result(503)
+					continue
+				}
+				if d.Cmd == "play_media" && slices.Contains(e.Features, "play_media") {
+					code := link.playMedia(ctx, e, d.Params)
+					result(code)
+					if code == 200 {
+						link.mu.Lock()
+						delete(link.poll, e.ID)
+						link.mu.Unlock()
+						link.refreshAudio(ctx, e, time.Now())
+						if interaction.IsZero() {
+							link.report(ctx, "userinteraction/1")
+						}
+						interaction = time.Now()
+					}
 					continue
 				}
 				var cmds []string
