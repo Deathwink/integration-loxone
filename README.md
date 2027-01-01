@@ -20,31 +20,6 @@ Control your Loxone home from an Unfolded Circle Remote Two or Remote 3. The int
 
 The driver discovers controls and subcontrols automatically, groups them by room and keeps the names you set in Loxone. It skips locked and secured controls. The tablet user’s permissions determine which rooms and blocks the Miniserver shares.
 
-## Energy dashboard
-
-<p align="center">
-  <img src="docs/screenshots/energy-flow.png" width="31%" alt="Live power flow between solar panels, home, battery and grid">
-  <img src="docs/screenshots/power-charts.png" width="31%" alt="Daily solar production and household consumption by source">
-  <img src="docs/screenshots/grid-storage.png" width="31%" alt="Grid import and export, battery charge, discharge and level">
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/energy-no-storage.png" width="31%" alt="Energy monitor without storage">
-  <img src="docs/screenshots/energy-detail.png" width="31%" alt="House total and individual loads">
-</p>
-
-*Screenshots of the built-in dashboard at 420 × 720 with simulated meter readings.*
-
-Open **Web View** on a remote with [Web View support](https://github.com/unfoldedcircle/core-api/blob/main/doc/entities/entity_webview.md) (firmware 2.14.0 or later). Add the monitor to a profile page for full-screen viewing or use it as an activity widget. Individual energy sensors also work without Web View.
-
-- **Power** refreshes every three seconds while visible. The diagram follows the order, labels and nested groups in Loxone Config. The overview places up to six nodes clockwise around a hub. Larger configurations use a scrollable list. Tap a double ring to see the parent total and the readings underneath it. Tap the back arrow to return one level. In the diagram, a single ring links to the corresponding whole-system chart when available. A system without storage has no battery node. **Energy produced** and **Grid import** show today’s production and gross imports. They refresh every minute using accumulated meter statistics. A dash means no data is available.
-- **Day, Week, Month and Year** show recorded energy. Use the arrows to change periods, tap the date to return to the current period and tap a chart heading to expand it.
-- **History** shows whole-system readings by category and requires accessible Statistics V2 groups on the linked meters. Without them, the power view can still plot live samples while the page is open.
-
-Metered parents include their children only once. Groups without a meter use the signed sum of available child readings when all children report. The dashboard hides the calculated **Other** row at every level. The parent total still includes unmetered consumption, so it may exceed the sum of the visible loads. The driver chooses local icons from meter metadata and names. The diagram uses the configuration read when the driver connects. Reconnect after saving structural changes in Loxone Config.
-
-The driver recognizes `EFM`, `EnergyManager2` and `EnergyFlowMonitor`. If no monitor is visible, it tries to identify individual meters by name and type. The dashboard estimates the energy mix from simultaneous readings. Positive grid power means import. Positive battery power means discharge in the chart and charge in the native storage sensor.
-
 ## Installation
 
 You need a remote with **Install custom** in the Web Configurator, a Miniserver on the same trusted LAN and access to Loxone Config.
@@ -82,6 +57,31 @@ While the driver is connected and the remote subscribes to either online sensor 
 The check uses public HTTPS requests to `api.github.com` without a token or tablet credentials. Local home control works without internet access. Updates are installed manually through the [Web Configurator](#updating). The driver never downloads or installs a package automatically.
 
 ## Using the integration
+
+### Energy dashboard
+
+<p align="center">
+  <img src="docs/screenshots/energy-flow.png" width="31%" alt="Live power flow between solar panels, home, battery and grid">
+  <img src="docs/screenshots/power-charts.png" width="31%" alt="Daily solar production and household consumption by source">
+  <img src="docs/screenshots/grid-storage.png" width="31%" alt="Grid import and export, battery charge, discharge and level">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/energy-no-storage.png" width="31%" alt="Energy monitor without storage">
+  <img src="docs/screenshots/energy-detail.png" width="31%" alt="House total and individual loads">
+</p>
+
+*Screenshots of the built-in dashboard at 420 × 720 with simulated meter readings.*
+
+Open **Web View** on a remote with [Web View support](https://github.com/unfoldedcircle/core-api/blob/main/doc/entities/entity_webview.md) (firmware 2.14.0 or later). Add the monitor to a profile page for full-screen viewing or use it as an activity widget. Individual energy sensors also work without Web View.
+
+- **Power** refreshes every three seconds while visible. The diagram follows the order, labels and nested groups in Loxone Config. The overview places up to six nodes clockwise around a hub. Larger configurations use a scrollable list. Tap a double ring to see the parent total and the readings underneath it. Tap the back arrow to return one level. In the diagram, a single ring links to the corresponding whole-system chart when available. A system without storage has no battery node. **Energy produced** and **Grid import** show today’s production and gross imports. They refresh every minute using accumulated meter statistics. A dash means no data is available.
+- **Day, Week, Month and Year** show recorded energy. Use the arrows to change periods, tap the date to return to the current period and tap a chart heading to expand it.
+- **History** shows whole-system readings by category and requires accessible Statistics V2 groups on the linked meters. Without them, the power view can still plot live samples while the page is open.
+
+Metered parents include their children only once. Groups without a meter use the signed sum of available child readings when all children report. The dashboard hides the calculated **Other** row at every level. The parent total still includes unmetered consumption, so it may exceed the sum of the visible loads. The driver chooses local icons from meter metadata and names. The diagram uses the configuration read when the driver connects. Reconnect after saving structural changes in Loxone Config.
+
+The driver recognizes `EFM`, `EnergyManager2` and `EnergyFlowMonitor`. If no monitor is visible, it tries to identify individual meters by name and type. The dashboard estimates the energy mix from simultaneous readings. Positive grid power means import. Positive battery power means discharge in the chart and charge in the native storage sensor.
 
 ### Audio and artwork
 
