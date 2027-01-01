@@ -228,6 +228,12 @@ func exerciseRemote(t *testing.T, modern bool) {
 		entry := item.(M)
 		if entry["entity_type"] == "webview" {
 			url := entry["options"].(M)["url"].(string)
+			if entry["entity_id"] == updatesID {
+				if url != server.URL+"/panel/"+updatesID {
+					t.Fatal(url)
+				}
+				continue
+			}
 			if url != server.URL+"/energy/lox_efm_flow" {
 				t.Fatal(url)
 			}
@@ -259,7 +265,7 @@ func exerciseRemote(t *testing.T, modern bool) {
 			t.Fatal("missing initial position")
 		}
 	}
-	if len(list) != 7 || list[0].(M)["area"] != "Sala" {
+	if len(list) != 11 || list[0].(M)["area"] != "Loxone" {
 		t.Fatal(list)
 	}
 	request("browse_media", M{"entity_id": "lox_player"})

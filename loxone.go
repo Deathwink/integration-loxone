@@ -273,6 +273,9 @@ func (e Entity) command(cmd string, p M) string {
 	return ""
 }
 func (s *session) attributes(e Entity) M {
+	if e.Kind == "sensor" && strings.HasPrefix(e.ID, "uc_loxone_") {
+		return releases.attributes(e.ID)
+	}
 	if e.Kind == "button" {
 		return M{"state": "AVAILABLE"}
 	}

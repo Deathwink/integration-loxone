@@ -15,6 +15,7 @@ Control your Loxone home from an Unfolded Circle Remote Two or Remote 3. The int
 | Intercom | Check the last ring or open a live MJPEG or JPEG preview. Dismiss a ring, mute the bell or send a saved reply on supported blocks. |
 | Sensors | Check temperature, humidity, motion, presence, door and window states, battery levels and electrical measurements. |
 | Switches and buttons | Toggle switches and trigger Loxone pushbuttons from a page or activity. |
+| Software updates | Check the installed version, see when a new release is available and read release notes on the remote. |
 | Energy | Follow live power flows, open nested meter groups and review production and grid imports. Add individual sensors to your pages. |
 
 The driver discovers controls and subcontrols automatically, groups them by room and keeps the names you set in Loxone. It skips locked and secured controls. The tablet user’s permissions determine which rooms and blocks the Miniserver shares.
@@ -61,6 +62,24 @@ You need a remote with **Install custom** in the Web Configurator, a Miniserver 
 ### Updating
 
 Choose **Update existing driver** and upload the latest package. Reopen entity selection to discover additional controls. Your saved pairing remains valid. If an imported entity still shows its old features, refresh its configuration before removing it from any activities.
+
+### Check for updates on the remote
+
+<img src="docs/screenshots/updates.png" width="260" alt="Software updates showing installed and latest versions, last check time and release notes">
+
+*Software updates Web View with simulated release data.*
+
+After installing v0.3.0 or later, reopen entity selection and look under **Loxone**. Add **Software updates** to a profile page to read the latest stable release notes. Tap **Check for updates** to refresh. You can also add individual sensors without Web View.
+
+| Sensor | What it shows |
+| --- | --- |
+| Installed version | The version running on the remote. Works offline. |
+| Latest version | The latest stable release on GitHub. |
+| Update available | **Yes** when the published version is newer, otherwise **No**. |
+
+While the driver is connected and the remote subscribes to either online sensor or the Web View, it checks GitHub every 24 hours. Opening the page also checks if due. Failed checks retry after an hour. Repeated taps within ten seconds reuse the last check. If GitHub is unreachable, the online sensors become unavailable and the page marks any saved result as cached.
+
+The check uses public HTTPS requests to `api.github.com` without a token or tablet credentials. Local home control works without internet access. Updates are installed manually through the [Web Configurator](#updating). The driver never downloads or installs a package automatically.
 
 ## Using the integration
 

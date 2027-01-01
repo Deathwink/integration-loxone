@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Software updates</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:18px 16px 32px;max-width:560px;background:#101010;color:#fafafa;font:16px/1.4 system-ui,sans-serif}
+h1,h2,p{margin:0}h1{font-size:21px}h2{font-size:18px}
+header,.pair{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header span,small,p{font-size:14px;color:#bcbcbc}
+section,.pair div{background:#1e1e1e;border-radius:20px;padding:16px;margin-top:14px}
+.pair div{flex:1}
+b{display:block;font-size:23px;margin-top:6px}
+#status{display:flex;align-items:center;gap:10px;margin-bottom:5px}
+#status:before{content:'';width:11px;height:11px;background:currentColor;border-radius:50%}
+.ok{color:#94fa72}.new{color:#6fcaff}.error{color:#ff9044}
+button{border:none;border-radius:32px;background:#fafafa;color:#101010;padding:15px;width:100%;margin:16px 0;font:inherit;font-weight:650}
+button:disabled{opacity:.55}
+#notes{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px;font-size:15px;color:#ddd}
+</style>
+<header><h1>Software updates</h1><span>Loxone</span></header>
+<section aria-live="polite"><h2 id="status">Checking…</h2><p id="date"></p></section>
+<div class="pair"><div><small>Installed</small><b id="installed">—</b></div><div><small>Latest release</small><b id="latest">—</b></div></div>
+<button disabled>Check for updates</button>
+<p id="guide" hidden>Download loxone.tar.gz from GitHub. In the Web Configurator, select Install custom → Update existing driver.</p>
+<section><h2>Release notes</h2><div id="notes">Waiting for release details…</div></section>
+<script>
+const button=document.querySelector('button')
+const set=(id,text)=>document.getElementById(id).textContent=text
+let timer
+async function check(action){
+ clearTimeout(timer)
+ button.disabled=true
+ const label=document.getElementById('status')
+ if(action==='check'){label.className='';label.textContent='Checking…'}
+ try{
+ const res=await fetch(location.pathname,{method:'POST',headers:{'X-Loxone':'1','Content-Type':'application/json'},body:JSON.stringify({action})})
+ if(!res.ok)throw Error()
+ const {installed,available,release:r}=await res.json()
+ set('installed',installed)
+ set('latest',r.Latest||'—')
+ set('date',r.Latest?'Last checked '+new Date(r.Checked).toLocaleString():'No successful check yet')
+ set('notes',r.Notes?r.Notes.replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g,'$1').replace(/^#+ /gm,'').replace(/\*\*/g,''):'No release notes available.')
+ document.getElementById('guide').hidden=!available
+ if(r.Busy){timer=setTimeout(()=>check('status'),700);return}
+ label.className=r.Failed?'error':available?'new':'ok'
+ label.textContent=r.Failed?'GitHub unavailable':available?'Update available':installed===r.Latest?'Up to date':'Ahead of latest release'
+ if(r.Failed && r.Latest)set('latest',r.Latest+' *')
+ if(r.Failed && r.Latest)set('date','* Cached · '+document.getElementById('date').textContent)
+ }catch{label.className='error';label.textContent='Driver unavailable'}
+ button.disabled=false
+ if(!document.hidden)timer=setTimeout(()=>check('status'),60000)
+}
+button.onclick=()=>check('check')
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else check('status')})
+check('status')
+</script>
+</html>

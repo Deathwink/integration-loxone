@@ -233,6 +233,7 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 		link = current
 		dirty = link.dirty
 		disconnected = link.done
+		addUpdates(items)
 		catalog = items
 		if slices.Contains(supported, "webview") {
 			localDashboard.attach(link, catalog)
@@ -269,6 +270,8 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 			}
 		case <-dirty:
 			syncStates()
+		case <-releases.changed:
+			syncStates()
 		case <-disconnected:
 			closeLink()
 			device("ERROR")
@@ -289,6 +292,9 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 			}
 			if link == nil {
 				continue
+			}
+			if subs[availableID] || subs[latestID] || subs[updatesID] {
+				releases.start(false)
 			}
 			for id := range subs {
 				if e := catalog[id]; e.Kind == "media_player" {
@@ -433,7 +439,7 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 							continue
 						}
 						base := dashboardURL
-						if e.panel != "" {
+						if e.panel != "" || e.ID == updatesID {
 							base = strings.TrimSuffix(base, "energy/") + "panel/"
 						}
 						e.Options = M{"url": base + e.ID}
@@ -612,6 +618,7 @@ func setupFailure(event func(string, M), err error) {
 }
 
 func main() {
+	releases.restore(os.Getenv("UC_CONFIG_HOME"))
 	host := os.Getenv("UC_INTEGRATION_INTERFACE")
 	if host == "" {
 		host = "127.0.0.1"
