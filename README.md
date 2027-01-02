@@ -1,3 +1,5 @@
+![Remote Two and 3](https://img.shields.io/badge/Remote-Two%20%7C%203-blue) ![Loxone Miniserver](https://img.shields.io/badge/Loxone-Miniserver-69B329) ![Control over local LAN](https://img.shields.io/badge/Control-Local%20LAN-success) [![Latest release](https://img.shields.io/github/v/release/Deathwink/integration-loxone)](https://github.com/Deathwink/integration-loxone/releases/latest) [![Total downloads](https://img.shields.io/github/downloads/Deathwink/integration-loxone/total)](https://github.com/Deathwink/integration-loxone/releases) [![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-FFDD00?logo=buymeacoffee&logoColor=white&labelColor=grey)](https://buymeacoffee.com/deathwink)
+
 # Loxone for Remote 2/3
 
 Control your Loxone home from an Unfolded Circle Remote Two or Remote 3. The integration runs directly on the remote and connects to your Miniserver over the local network as a **Managed Tablet**. No Home Assistant instance, computer or additional server is required.
