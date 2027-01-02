@@ -10,6 +10,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha1"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/binary"
@@ -30,11 +31,18 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-type Setup struct{ Pairing, CoreKey string }
-type Credentials struct{ Username, Password, Token, UUID string }
+type Setup struct{ Pairing, CoreKey, LegacyHTTP, RequireTLS string }
+type Credentials struct {
+	Username, UUID string
+	Password       string `json:",omitempty"`
+	Token          string `json:",omitempty"`
+}
 type Config struct {
 	Credentials
-	LocalURL, SerialNr, DeviceID, CoreKey, Fingerprint string
+	LocalURL, SerialNr, DeviceID, Fingerprint string
+	RequireTLS                                bool   `json:",omitempty"`
+	AllowLegacyHTTP                           bool   `json:",omitempty"`
+	CoreKey                                   string `json:",omitempty"`
 }
 
 var invalid = errors.New("Invalid pairing JSON. Use the original file from Loxone Config with the local Miniserver address.")
@@ -67,7 +75,7 @@ func (s Setup) parse() (Config, error) {
 	}
 	id[6] = id[6]&15 | 64
 	id[8] = id[8]&63 | 128
-	return Config{Credentials: file.Credentials, LocalURL: host, SerialNr: file.SerialNr, DeviceID: fmt.Sprintf("%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:]), CoreKey: strings.TrimSpace(s.CoreKey)}, nil
+	return Config{Credentials: file.Credentials, RequireTLS: s.RequireTLS == "true", AllowLegacyHTTP: s.LegacyHTTP == "true", LocalURL: host, SerialNr: file.SerialNr, DeviceID: fmt.Sprintf("%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:]), CoreKey: strings.TrimSpace(s.CoreKey)}, nil
 }
 
 // Resolve and dial the same address. Never follow a setup file to a public server.
@@ -75,6 +83,9 @@ func localDial(ctx context.Context, network, addr string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, offline
+	}
+	if ip := cloudAddress(host); ip != "" {
+		host = ip
 	}
 	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
 	if err != nil {
@@ -143,6 +154,10 @@ func publicKey(ctx context.Context, host string) (*rsa.PublicKey, error) {
 	}
 	res, err := localHTTP.Do(req)
 	if err != nil {
+		var certErr *tls.CertificateVerificationError
+		if errors.As(err, &certErr) {
+			return nil, untrustedTLS
+		}
 		return nil, offline
 	}
 	defer res.Body.Close()
@@ -184,6 +199,8 @@ func publicKey(ctx context.Context, host string) (*rsa.PublicKey, error) {
 }
 
 type session struct {
+	versionOnce          sync.Once
+	serial, firmware     string
 	folders              map[string]serviceFolder
 	cameraBlock          cipher.Block
 	cameraIV, cameraSalt []byte
@@ -328,7 +345,7 @@ func (c Config) jwtCommand(data json.RawMessage, permission int) (string, error)
 // Use the Miniserver's key exchange and encrypted initial login as in loxli.
 // A temporary pairing login asks for WEB rights, the managed session for APP.
 func (c *Config) login(ctx context.Context, permission int) (*session, error) {
-	pub, err := publicKey(ctx, c.LocalURL)
+	pub, err := c.serverKey(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("public key: %w", err)
 	}
@@ -369,7 +386,7 @@ func (c *Config) login(ctx context.Context, permission int) (*session, error) {
 		return nil, fmt.Errorf("WebSocket: %w", offline)
 	}
 	ws.SetReadLimit(16 << 20)
-	s := &session{ws: ws, replies: make(chan []byte, 1), done: make(chan struct{}), dirty: make(chan struct{}, 1), states: map[string]float64{}}
+	s := &session{serial: c.SerialNr, ws: ws, replies: make(chan []byte, 1), done: make(chan struct{}), dirty: make(chan struct{}, 1), states: map[string]float64{}}
 	go s.read()
 	success := false
 	defer func() {
@@ -434,7 +451,7 @@ func (c Config) pair(ctx context.Context) (Config, error) {
 		return Config{}, fmt.Errorf("tablet registration: %w", err)
 	}
 	c.Credentials = managed
-	return c, nil
+	return c.minimal(), nil
 }
 
 // The pairing service can return a direct object instead of an LL envelope.

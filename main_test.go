@@ -199,6 +199,9 @@ func exerciseRemote(t *testing.T, modern bool) {
 	if setup(fmt.Sprintf(`{"localUrl":"%s","serialNr":"123","uuid":"tab","username":"remote","password":"one-time-secret","token":"temporary-token"}`, ms.URL))["state"] != "OK" {
 		t.Fatal("setup failed")
 	}
+	if status := localDashboard.connection(); status["protocol"] != "WS" || status["tls"] != "Disabled" || status["firmware"] == "" {
+		t.Fatal(status)
+	}
 	if setup("bad")["state"] != "ERROR" {
 		t.Fatal("expected auth error")
 	}

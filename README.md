@@ -15,7 +15,7 @@ Control your Loxone home from an Unfolded Circle Remote Two or Remote 3. The int
 | Intercom | Check the last ring or open a live MJPEG or JPEG preview. Dismiss a ring, mute the bell or send a saved reply on supported blocks. |
 | Sensors | Check temperature, humidity, motion, presence, door and window states, battery levels and electrical measurements. |
 | Switches and buttons | Toggle switches and trigger Loxone pushbuttons from a page or activity. |
-| Software updates | Check the installed version, see when a new release is available and read release notes on the remote. |
+| Integration status | Check the active Miniserver connection, TLS version and firmware. Compare driver versions and read release notes. |
 | Energy | Follow live power flows, open nested meter groups and review production and grid imports. Add individual sensors to your pages. |
 
 The driver discovers controls and subcontrols automatically, groups them by room and keeps the names you set in Loxone. It skips locked and secured controls. The tablet user’s permissions determine which rooms and blocks the Miniserver shares.
@@ -32,7 +32,22 @@ You need a remote with **Install custom** in the Web Configurator, a Miniserver 
 3. Download [loxone.tar.gz](https://github.com/Deathwink/integration-loxone/releases/latest/download/loxone.tar.gz). Leave the archive intact.
 4. In the remote’s Web Configurator, open **Integrations → Add new → Install custom** and upload the archive.
 5. Start Loxone setup. Open the setup file locally and paste **the entire JSON document** into the protected field. If you have a QR code, use a local scanner and paste the decoded JSON. Leave the optional Remote API key blank for the first connection.
-6. Select the entities you want. Try a light from the remote and the Loxone app to check that changes appear on both.
+6. Choose the [connection settings](#connection-settings) for your Miniserver, then complete setup.
+7. Select your entities. Add **Integration status** to a profile page to check the active protocol. Try a light from the remote and the Loxone app to confirm that changes appear on both.
+
+### Connection settings
+
+In v0.3.2 and later, use the two checkboxes in the setup form as follows. You can leave a bare local IP in `localUrl`.
+
+| Miniserver | Require HTTPS / WSS | Keep HTTP on trusted LAN | Expected connection |
+| --- | --- | --- | --- |
+| Gen 1 (HTTP only) | Off | Off | HTTP / WS |
+| Gen 2 or Compact with a valid, trusted certificate | On | Off | HTTPS / WSS |
+| Legacy HTTP setup where the HTTPS check reports an untrusted certificate | Off | On only if you accept unencrypted traffic | HTTP / WS if certificate verification fails |
+
+**Gen 1** has [no HTTPS or WSS support](https://www.loxone.com/enen/wp-content/uploads/sites/3/2026/04/1700_Communicating-with-the-Miniserver.pdf#page=9). With both boxes off, the driver tries HTTPS first and automatically uses HTTP when the HTTPS endpoint is unreachable. Use HTTP only on a trusted LAN.
+
+**Keep HTTP on trusted LAN** is an exception for certificate errors. Check the hostname, certificate and remote clock first. This option cannot override **Require HTTPS / WSS** or an explicit or previously saved `https://` address. See [Network and credentials](#network-and-credentials) for details.
 
 ### Updating
 
@@ -40,11 +55,34 @@ Choose **Update existing driver** and upload the latest package. Reopen entity s
 
 ### Check for updates on the remote
 
-<img src="docs/screenshots/updates.png" width="260" alt="Software updates showing installed and latest versions, last check time and release notes">
+<p align="center">
+  <img src="docs/screenshots/updates.png" width="31%" alt="Miniserver connected over HTTPS and WSS with TLS 1.3">
+  <img src="docs/screenshots/status-http.png" width="31%" alt="Miniserver connected over HTTP and WS with TLS disabled">
+  <img src="docs/screenshots/update-available.png" width="31%" alt="Available driver update with version comparison, installation instructions and release notes">
+</p>
 
-*Software updates Web View with simulated release data.*
+*Integration status at 420 × 720 with simulated data. From left to right, a secure connection, a connection without TLS and an available driver update.*
 
-After installing v0.3.0 or later, reopen entity selection and look under **Loxone**. Add **Software updates** to a profile page to read the latest stable release notes. Tap **Check for updates** to refresh. You can also add individual sensors without Web View.
+Add the **Integration status** Web View from **Loxone** to a profile page. If you already added **Software updates**, the same tile now includes connection details. Refresh its entity configuration if the old name is still visible.
+
+**Check the Miniserver connection**
+
+The top card refreshes every ten seconds while visible. It shows the active protocol, Managed Tablet authentication and Miniserver firmware when available. When disconnected, the card hides the previous session details.
+
+- **HTTPS / WSS** shows the negotiated TLS version in green. With a Loxone CloudDNS certificate, you can leave the local IP in the setup file.
+- **HTTP / WS** shows **TLS disabled** in orange. This is expected on Gen 1. To require encryption on a compatible Miniserver, enable **Require HTTPS / WSS** in [Connection settings](#connection-settings).
+
+These details apply only to the Miniserver. Audio and camera streams use separate connections.
+
+**Check the driver version**
+
+1. Scroll to **Software updates** and compare **Installed** with **Latest release**. The timestamp shows the last successful GitHub check.
+2. Tap **Check for updates** to refresh. **Up to date** means the versions match. **Ahead of latest release** means the installed build is newer than the published release.
+3. When **Update available** appears, scroll down to read the release notes. [Download loxone.tar.gz](https://github.com/Deathwink/integration-loxone/releases/latest/download/loxone.tar.gz) and follow the [Web Configurator update steps](#updating).
+
+**Version sensors**
+
+You can also add these three sensors directly to a page without Web View.
 
 | Sensor | What it shows |
 | --- | --- |
@@ -133,7 +171,9 @@ The remote can report battery level and power status to Loxone on connection and
 
 On macOS, download [create-api-key.command](https://github.com/Deathwink/integration-loxone/blob/main/create-api-key.command) and run it on a trusted LAN. Enter the remote’s private IPv4 address and your Web Configurator PIN when prompted. The script uses HTTP and copies the new key to your clipboard. Approve the request on the remote if prompted.
 
-Reconfigure the integration with the setup JSON blank and paste the key into the optional field. Clear the clipboard afterward. To disable reporting, reconfigure with both fields blank. Revoke unused keys on the remote.
+Reconfigure the integration with the setup JSON blank and paste the key into the optional field. Clear the clipboard afterward. To remove a locally saved key, reconfigure with both text fields blank. Revoke unused keys on the remote.
+
+On firmware supporting [external tokens](https://github.com/unfoldedcircle/core-api/blob/main/core-api/rest/UCR-core-openapi.yaml), administrators can provision a generic `TOKEN` for system `loxone` with token ID `core-api` and the battery API key as its value. Leave the local key field blank to use it. A different locally configured key takes priority. Remove the external token too if you want to disable reporting. The driver does not create tokens or move keys into the system automatically.
 
 ## Troubleshooting
 
@@ -148,9 +188,15 @@ Reconfigure the integration with the setup JSON blank and paste the key into the
 
 ## Network and credentials
 
-Use a trusted local network. The driver uses `localUrl` and ignores `remoteUrl`. HTTPS and WSS require a trusted certificate. Without a URL scheme the driver uses HTTP and WS, which can expose pairing credentials in transit. If the saved Miniserver public key changes, verify the device before pairing again.
+Use a trusted LAN. The driver uses `localUrl` and ignores `remoteUrl`. Select **Require HTTPS / WSS** to prevent plaintext connections, even when the setup file contains only a local IP. This setting takes priority over the HTTP compatibility option.
 
-The driver stores returned credentials and the optional Core API key in plaintext in `$UC_CONFIG_HOME/tablet.json` with permissions `0600`. It discards the original setup JSON. Keep the integration WebSocket private. Never include setup files, tokens, PINs or unredacted debug logs in an issue.
+For a local IP and a 12-digit hexadecimal serial, the driver builds the [Loxone CloudDNS certificate name](https://www.loxone.com/enen/wp-content/uploads/sites/3/2026/04/1700_Communicating-with-the-Miniserver.pdf#page=10) from the address and serial number. It connects directly to the LAN IP and uses the name for TLS verification and the HTTP Host header. No public DNS lookup or cloud relay is needed for this connection. The Miniserver must have a valid certificate trusted by the remote. For custom certificates use a local hostname listed in the certificate.
+
+For an HTTP address or one without a scheme, the driver first requests the public key over HTTPS without credentials. It tries port 443 for default HTTP or port 80, otherwise it retains the specified port. If the endpoint is unreachable and TLS is optional, the original HTTP/WS connection may still be used. Specify `https://` to require TLS from the start. After a successful HTTPS/WSS login the driver saves the HTTPS address and requires TLS on reconnect.
+
+An untrusted certificate blocks the connection by default. Check the hostname, certificate chain and remote clock. For a legacy HTTP address only, **Keep HTTP on trusted LAN** allows the original HTTP/WS transport if the HTTPS probe encounters an untrusted certificate. Leave this option off whenever possible. HTTP/WS lacks transport encryption and can expose credentials. The option never bypasses TLS verification or overrides an HTTPS address. If the saved Miniserver public key changes, verify the device before pairing again.
+
+The driver discards the original setup JSON. It stores the managed token or, when required, the managed password in plaintext in `$UC_CONFIG_HOME/tablet.json` with permissions `0600`. After a successful login it removes redundant passwords and duplicate battery keys from existing configurations. A manually entered battery key remains in that file unless the same key is available in `$UC_TOKENS_HOME/core-api`. The Remote supplies external tokens as plaintext files. Keep the integration WebSocket private. Never include setup files, tokens, PINs or unredacted debug logs in an issue.
 
 ## Development
 

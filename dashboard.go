@@ -50,7 +50,7 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src blob:; frame-ancestors 'none'")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if r.URL.Path == "/panel/"+updatesID {
-		releases.serve(w, r)
+		releases.serve(w, r, d)
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/panel/") {

@@ -47,7 +47,7 @@ func save(path string, c Config) error {
 		return err
 	}
 	defer os.Remove(f.Name())
-	err = json.NewEncoder(f).Encode(c)
+	err = json.NewEncoder(f).Encode(c.minimal())
 	closeErr := f.Close()
 	if err != nil {
 		return err
@@ -183,11 +183,15 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 	var interaction time.Time
 	var retry time.Time
 	reportPower := func() {
-		if config.CoreKey == "" || link == nil {
+		lastPower = time.Now()
+		key := config.CoreKey
+		if key == "" {
+			key = externalCoreKey()
+		}
+		if key == "" || link == nil {
 			return
 		}
-		lastPower = time.Now()
-		if cmd, err := battery(ctx, config.CoreKey); err == nil {
+		if cmd, err := battery(ctx, key); err == nil {
 			link.report(ctx, cmd)
 		} else {
 			log.Print("Remote: battery status unavailable. Check the Core API key.")
@@ -201,7 +205,8 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 		retry = time.Now().Add(time.Minute)
 		interaction = time.Time{}
 		device("CONNECTING")
-		current, err := config.login(work, 4)
+		candidate := config
+		current, err := candidate.login(work, 4)
 		if err != nil {
 			if errors.Is(err, authError) {
 				retry = time.Now().Add(24 * time.Hour)
@@ -216,6 +221,13 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 				device("ERROR")
 			}
 		}()
+		candidate = candidate.minimal()
+		if config != candidate {
+			if save(path, candidate) != nil {
+				return errors.New("Unable to persist the updated connection settings.")
+			}
+			config = candidate
+		}
 		data, err := current.request(work, "data/LoxAPP3.json")
 		if err != nil {
 			return fmt.Errorf("Reading the Miniserver structure: %w", err)
@@ -317,7 +329,7 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 				lastPower = now
 				reportPower()
 			}
-			if config.CoreKey != "" && now.Sub(lastPower) >= time.Minute {
+			if now.Sub(lastPower) >= time.Minute {
 				reportPower()
 			}
 		case s := <-setup:
@@ -410,7 +422,9 @@ func serveWithTimeout(w http.ResponseWriter, r *http.Request, setupTimeout time.
 				setup = make(chan setupResult, 1)
 				if d.Setup.Pairing == "" && config.DeviceID != "" {
 					candidate := config
-					candidate.CoreKey = d.Setup.CoreKey
+					candidate.CoreKey = strings.TrimSpace(d.Setup.CoreKey)
+					candidate.AllowLegacyHTTP = d.Setup.LegacyHTTP == "true"
+					candidate.RequireTLS = d.Setup.RequireTLS == "true"
 					setup <- setupResult{candidate, nil}
 					continue
 				}

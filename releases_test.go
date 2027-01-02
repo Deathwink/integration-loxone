@@ -68,7 +68,7 @@ func TestReleaseChecks(t *testing.T) {
 		t.Fatal("cache")
 	}
 	req := httptest.NewRequest("POST", "/panel/"+updatesID, strings.NewReader(`{"action":"check"}`))
-	cached.serve(httptest.NewRecorder(), req)
+	cached.serve(httptest.NewRecorder(), req, &dashboard{})
 	wait()
 	if !cached.snapshot().Failed || cached.snapshot().Latest != "9.1.0" || cached.attributes(availableID)["state"] != "UNAVAILABLE" {
 		t.Fatal("offline")

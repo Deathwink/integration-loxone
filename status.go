@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const version = "0.3.0"
+const version = "0.3.2"
 const statusPrefix = "jdev/sps/pairedapp/state/"
 
 func battery(ctx context.Context, key string) (string, error) {

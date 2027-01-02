@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Software updates</title>
+<title>Integration status</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0 auto;padding:18px 16px 32px;max-width:560px;background:#101010;color:#fafafa;font:16px/1.4 system-ui,sans-serif}
@@ -18,8 +18,25 @@ b{display:block;font-size:23px;margin-top:6px}
 button{border:none;border-radius:32px;background:#fafafa;color:#101010;padding:15px;width:100%;margin:16px 0;font:inherit;font-weight:650}
 button:disabled{opacity:.55}
 #notes{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px;font-size:15px;color:#ddd}
+.line{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.line + .line{margin-top:9px}
+.line span{color:#bbb;font-size:14px}
+.line strong{font-size:15px;text-align:right;overflow-wrap:anywhere}
+#link:before{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;background:currentColor;margin-right:6px}
+#details{border-top:1px solid #383838;margin-top:12px;padding-top:12px}
+#updates{margin:20px 2px 0}
 </style>
-<header><h1>Software updates</h1><span>Loxone</span></header>
+<header><h1>Integration status</h1><span>Loxone</span></header>
+<section>
+<div class="line"><h2>Miniserver</h2><strong id="link">Checking…</strong></div>
+<div id="details" hidden>
+<div class="line"><span>Protocol</span><strong id="protocol"></strong></div>
+<div class="line"><span>Encryption</span><strong id="tls"></strong></div>
+<div class="line"><span>Authentication</span><strong>Managed Tablet</strong></div>
+<div class="line"><span>Firmware</span><strong id="firmware"></strong></div>
+</div>
+</section>
+<h2 id="updates">Software updates</h2>
 <section aria-live="polite"><h2 id="status">Checking…</h2><p id="date"></p></section>
 <div class="pair"><div><small>Installed</small><b id="installed">—</b></div><div><small>Latest release</small><b id="latest">—</b></div></div>
 <button disabled>Check for updates</button>
@@ -28,6 +45,18 @@ button:disabled{opacity:.55}
 <script>
 const button=document.querySelector('button')
 const set=(id,text)=>document.getElementById(id).textContent=text
+function showConnection(c){
+ const link=document.getElementById('link')
+ link.textContent=c?'Connected':'Disconnected'
+ link.className=c?'ok':'error'
+ document.getElementById('details').hidden=!c
+ if(!c)return
+ const secure=c.protocol==='WSS'
+ set('protocol',secure?'HTTPS / WSS':'HTTP / WS')
+ set('tls',secure?c.tls:'TLS disabled')
+ document.getElementById('tls').className=secure?'ok':'error'
+ set('firmware',c.firmware||'Unavailable')
+}
 let timer
 async function check(action){
  clearTimeout(timer)
@@ -37,7 +66,8 @@ async function check(action){
  try{
  const res=await fetch(location.pathname,{method:'POST',headers:{'X-Loxone':'1','Content-Type':'application/json'},body:JSON.stringify({action})})
  if(!res.ok)throw Error()
- const {installed,available,release:r}=await res.json()
+ const {installed,available,release:r,connection}=await res.json()
+ showConnection(connection)
  set('installed',installed)
  set('latest',r.Latest||'—')
  set('date',r.Latest?'Last checked '+new Date(r.Checked).toLocaleString():'No successful check yet')
@@ -48,9 +78,9 @@ async function check(action){
  label.textContent=r.Failed?'GitHub unavailable':available?'Update available':installed===r.Latest?'Up to date':'Ahead of latest release'
  if(r.Failed && r.Latest)set('latest',r.Latest+' *')
  if(r.Failed && r.Latest)set('date','* Cached · '+document.getElementById('date').textContent)
- }catch{label.className='error';label.textContent='Driver unavailable'}
+ }catch{showConnection(null);label.className='error';label.textContent='Driver unavailable'}
  button.disabled=false
- if(!document.hidden)timer=setTimeout(()=>check('status'),60000)
+ if(!document.hidden)timer=setTimeout(()=>check('status'),10000)
 }
 button.onclick=()=>check('check')
 document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else check('status')})

@@ -27,7 +27,7 @@ const (
 )
 
 func addUpdates(c Catalog) {
-	for id, name := range map[string]string{installedID: "Installed version", latestID: "Latest version", availableID: "Update available", updatesID: "Software updates"} {
+	for id, name := range map[string]string{installedID: "Installed version", latestID: "Latest version", availableID: "Update available", updatesID: "Integration status"} {
 		e := Entity{ID: id, Area: "Loxone", Name: map[string]string{"en": name}, Kind: "sensor", Class: "custom"}
 		if id == updatesID {
 			e.Kind = "webview"
@@ -182,7 +182,7 @@ func fetchRelease(url string) (releaseInfo, error) {
 	return releaseInfo{Latest: tag, Notes: r.Body, Checked: time.Now()}, nil
 }
 
-func (c *releaseChecker) serve(w http.ResponseWriter, r *http.Request) {
+func (c *releaseChecker) serve(w http.ResponseWriter, r *http.Request, d *dashboard) {
 	if r.Method == "GET" {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(releasesPage)
@@ -196,5 +196,5 @@ func (c *releaseChecker) serve(w http.ResponseWriter, r *http.Request) {
 	c.start(data.Action == "check")
 	v := c.snapshot()
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(M{"installed": version, "available": newer(v.Latest, version), "release": v})
+	json.NewEncoder(w).Encode(M{"connection": d.connection(), "installed": version, "available": newer(v.Latest, version), "release": v})
 }

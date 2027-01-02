@@ -21,40 +21,45 @@ import (
 // PairSetupCommunicator uses HTTP token acquisition on servers supporting
 // the MFA method selector (17.3.11.18). Check before sending any login.
 func (c Config) pairingCapabilities(ctx context.Context) (bool, error) {
+	v, err := c.serverVersion(ctx)
+	return supportsMethods(v), err
+}
+
+func (c Config) serverVersion(ctx context.Context) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", c.LocalURL+"/jdev/cfg/api", nil)
 	if err != nil {
-		return false, invalid
+		return "", invalid
 	}
 	res, err := localHTTP.Do(req)
 	if err != nil {
-		return false, offline
+		return "", offline
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return false, serverError(res.StatusCode)
+		return "", serverError(res.StatusCode)
 	}
 	b, err := io.ReadAll(io.LimitReader(res.Body, 65536))
 	if err != nil {
-		return false, offline
+		return "", offline
 	}
 	raw, err := value(b)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	var info struct {
 		Version, Snr, SerialNumber string
 		Local                      json.RawMessage
 	}
 	if err = decodeObject(raw, &info); err != nil {
-		return false, err
+		return "", err
 	}
 	if info.Local != nil {
 		local, err := strconv.ParseBool(strings.Trim(string(info.Local), `"`))
 		if err != nil {
-			return false, protocol
+			return "", protocol
 		}
 		if !local {
-			return false, errors.New("The Miniserver detected a remote connection. Connect to its local network.")
+			return "", errors.New("The Miniserver detected a remote connection. Connect to its local network.")
 		}
 	}
 	serial := info.Snr
@@ -63,9 +68,9 @@ func (c Config) pairingCapabilities(ctx context.Context) (bool, error) {
 	}
 	normalize := strings.NewReplacer(":", "", "-", "", " ", "")
 	if serial != "" && !strings.EqualFold(normalize.Replace(serial), normalize.Replace(c.SerialNr)) {
-		return false, errors.New("The Miniserver serial number does not match the pairing file.")
+		return "", errors.New("The Miniserver serial number does not match the pairing file.")
 	}
-	return supportsMethods(info.Version), nil
+	return info.Version, nil
 }
 
 func supportsMethods(version string) bool {
